@@ -863,9 +863,17 @@ function render(state: GameState, events: { text: string }[]): void {
     }
     if (canPeng) actionHTML += `<button data-act="peng" data-hi="peng">碰</button>`;
     if (canChi) {
+      // 吃：按钮直接标出这组吃法用到的三张牌（如「吃·三四五」），多个吃法时由玩家点选后再确认
+      const multiChi = chiActions.length > 1;
       chiActions.forEach((a, i) => {
-        actionHTML += `<button class="secondary" data-chi="${i}" data-hi="chi${i}">吃·${a.meldType === 'one-two-three' ? '一二三' : a.meldType === 'two-seven-ten' ? '二七十' : '顺子'}</button>`;
+        const handCards = (a.cardIds ?? [])
+          .map((id) => myPlayer.hand.find((c) => c.id === id))
+          .filter((c): c is Card => !!c);
+        const cards = state.lastDiscard ? sortHand([state.lastDiscard.card, ...handCards]) : handCards;
+        const face = cards.map((c) => cardLabel(c)).join('');
+        actionHTML += `<button class="secondary chi-opt" data-chi="${i}" data-hi="chi${i}">吃·${face}</button>`;
       });
+      if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
     }
     if (mustRespond) actionHTML += `<button class="secondary" data-act="pass">过</button>`;
     actionHTML += '</div>';
@@ -1001,28 +1009,61 @@ function bindUI(humanActions: Action[]): void {
     });
   });
 
-  document.querySelectorAll('[data-chi]').forEach((el) => {
-    el.addEventListener('click', () => {
-      const idx = Number((el as HTMLElement).dataset.chi);
-      const act = humanActions.filter((a) => a.type === 'chi')[idx];
-      if (act) submit(act);
+  // 悬停/选中动作时聚焦对应手牌：其余标记牌淡出，被聚焦的牌亮边
+  const focusCards = (tokens: string[] | null): void => {
+    document.querySelectorAll<HTMLElement>('.my-hand .card[data-hi]').forEach((card) => {
+      const cardTokens = (card.dataset.hi ?? '').split(' ');
+      const hit = !!tokens && tokens.some((t) => cardTokens.includes(t));
+      card.classList.toggle('act-focus', hit);
     });
-  });
+    document.querySelector('.my-hand')?.classList.toggle('act-hi-on', !!tokens);
+  };
 
-  // 悬停「碰 / 吃… / 扫 / 扫穿」按钮时，聚焦高亮该动作会用到的手牌
+  // 吃：单选直接吃；有多个吃法时先点选一个（选中并聚焦对应手牌），再点「确认吃」执行
+  const chiActions = humanActions.filter((a) => a.type === 'chi');
+  const chiBtns = Array.from(document.querySelectorAll<HTMLElement>('[data-chi]'));
+  const confirmChi = document.getElementById('chi-confirm') as HTMLButtonElement | null;
+  const multiChi = chiActions.length > 1;
+  let chosenChi: number | null = null;
+  const chosenTokens = (): string[] | null => (chosenChi === null ? null : [`chi${chosenChi}`]);
+  chiBtns.forEach((el) => {
+    const idx = Number(el.dataset.chi);
+    el.addEventListener('click', () => {
+      const act = chiActions[idx];
+      if (!act) return;
+      if (!multiChi) {
+        focusCards(null);
+        submit(act);
+        return;
+      }
+      chosenChi = idx;
+      chiBtns.forEach((b, i) => b.classList.toggle('chosen', i === idx));
+      if (confirmChi) confirmChi.disabled = false;
+      focusCards([`chi${idx}`]);
+    });
+    if (multiChi) {
+      el.addEventListener('mouseenter', () => focusCards([`chi${idx}`]));
+      el.addEventListener('mouseleave', () => focusCards(chosenTokens()));
+    }
+  });
+  if (confirmChi && multiChi) {
+    confirmChi.addEventListener('click', () => {
+      if (chosenChi === null) return;
+      const act = chiActions[chosenChi];
+      if (act) {
+        focusCards(null);
+        submit(act);
+      }
+    });
+  }
+
+  // 悬停「碰 / 扫 / 扫穿 / 单个吃」按钮时，聚焦高亮该动作会用到的手牌
   document.querySelectorAll<HTMLElement>('.actions [data-hi]').forEach((btn) => {
+    if (btn.dataset.chi !== undefined) return;
     const tokens = (btn.dataset.hi ?? '').split(' ').filter(Boolean);
-    const focus = (on: boolean): void => {
-      document.querySelectorAll<HTMLElement>('.my-hand .card[data-hi]').forEach((card) => {
-        const cardTokens = (card.dataset.hi ?? '').split(' ');
-        const hit = on && tokens.some((t) => cardTokens.includes(t));
-        card.classList.toggle('act-focus', hit);
-      });
-      document.querySelector('.my-hand')?.classList.toggle('act-hi-on', on);
-    };
-    btn.addEventListener('mouseenter', () => focus(true));
-    btn.addEventListener('mouseleave', () => focus(false));
-    btn.addEventListener('click', () => focus(false));
+    btn.addEventListener('mouseenter', () => focusCards(tokens));
+    btn.addEventListener('mouseleave', () => focusCards(chosenTokens()));
+    btn.addEventListener('click', () => focusCards(chosenTokens()));
   });
 
   document.getElementById('reveal-btn')?.addEventListener('click', dismissReveal);

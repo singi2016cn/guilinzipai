@@ -468,6 +468,13 @@ body {
 .actions button:active { transform: scale(.95); }
 .actions button.secondary { background: rgba(255,255,255,.2); color: #fff; }
 .actions button.hu { background: #e53935; color: #fff; }
+/* 吃：多个吃法时先点选（选中态 + 聚焦对应手牌），再点「确认吃」执行 */
+.actions button.chi-opt.chosen {
+  background: #35c7b8; color: #04241f;
+  box-shadow: 0 0 0 2px #fff, 0 0 14px rgba(53,199,184,.85);
+}
+.actions button.chi-confirm { background: #35c7b8; color: #04241f; }
+.actions button.chi-confirm:disabled { opacity: .38; cursor: not-allowed; }
 
 .toast {
   position: absolute; top: 42%; left: 50%; transform: translate(-50%,-50%);
