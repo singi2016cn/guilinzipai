@@ -726,6 +726,20 @@ function render(state: GameState, events: { text: string }[]): void {
   // 当前油数 = 桌上门子油 + 手牌已成型牌组（坎/碰/顺子等）的油，跟着手牌分组的实际形态计算
   const myTableOil = sumOil(myPlayer.melds);
 
+  // 自己刚摸到的牌：不并进手牌区，单独标「摸」放进我的门子区；
+  // 内核手牌仍含这张牌（参与胡牌/扫/扫穿/算油），只是界面拆开显示
+  const myDrawn = state.lastDraw?.seat === me && myPlayer.hand.some((c) => c.id === state.lastDraw!.card.id)
+    ? state.lastDraw.card
+    : undefined;
+  // 摸牌后能直接做的操作（自摸胡 / 扫 / 扫穿 / 开舵），用于门子区与提示
+  const drawOps = myDrawn
+    ? humanActions.filter((a) =>
+        (a.type === 'hu' || a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo')
+        && a.cardId === myDrawn.id)
+    : [];
+  const DRAW_OP_LABEL: Record<string, string> = { hu: '可胡', kan: '可扫', saochuan: '可扫穿', kaiduo: '可开舵' };
+  const DRAW_OP_BTN: Record<string, string> = { hu: '胡', kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
+
   // 对手块：只显示头像、家名与暗牌背（门子和出牌各自放到该玩家自己的区域）
   const opponentHTML = (seat: number): string => {
     const p = state.players[seat];
@@ -741,10 +755,26 @@ function render(state: GameState, events: { text: string }[]): void {
 
   const hasSeat = (seat: number): boolean => Boolean(state.players[seat]);
 
-  // 某家的门子区：每家一个，固定放在该玩家正上方（手牌正上方 / 其他家头像正上方），带风位徽标
+  // 某家的门子区：每家一个，固定放在该玩家正上方（手牌正上方 / 其他家头像正上方），带风位徽标。
+  // 我的门子区里额外放「刚摸到的牌」：标「摸」，与已有门子分开；可胡/可扫/可扫穿时亮起对应操作提示
   const meldZoneHTML = (seat: number): string => {
     const p = state.players[seat];
     if (!p) return '';
+    const showDrawn = seat === me && !!myDrawn;
+    let drawnHTML = '';
+    if (showDrawn && myDrawn) {
+      const opCls = drawOps.length ? `act-mark act-${drawOps[0].type}` : '';
+      const opsHTML = drawOps.length
+        ? `<span class="drawn-ops">${drawOps.map((o) => `<span class="drawn-op act-${o.type}">${DRAW_OP_LABEL[o.type] ?? '可操作'}</span>`).join('')}</span>`
+        : '';
+      drawnHTML = `<div class="drawn-slot${drawOps.length ? ' has-op' : ''}">
+        <div class="drawn-card-box">
+          <span class="drawn-flag">摸</span>
+          ${cardHTML(myDrawn, `drawn-card ${canDiscard ? 'selectable' : ''} ${opCls}`)}
+        </div>
+        ${opsHTML}
+      </div>`;
+    }
     // 门子堆叠成一摞：最新形成的门子组放在最上面（完整可见、层级最高），旧门子依次向下压叠
     const melds = p.melds;
     const chips = melds.map((_, i) => {
@@ -754,9 +784,11 @@ function render(state: GameState, events: { text: string }[]): void {
       const cards = sortHand(m.cards).map((c) => cardHTML(c)).join('');
       return `<div class="meld" style="z-index:${100 - i}" title="${windOf(state, p.seat)}家 · ${label}">${cards}</div>`;
     }).join('');
-    return `<div class="meld-zone seat-${view.rel(p.seat)} ${p.melds.length ? '' : 'empty'}" title="${windOf(state, p.seat)}家门子区">
+    const isEmpty = !p.melds.length && !showDrawn;
+    return `<div class="meld-zone seat-${view.rel(p.seat)} ${isEmpty ? 'empty' : ''} ${showDrawn ? 'has-drawn' : ''}" title="${windOf(state, p.seat)}家门子区">
       <span class="wind-tag">${windOf(state, p.seat)}</span>
-      <div class="meld-chips">${chips || '<span class="zone-empty">门子</span>'}</div>
+      ${drawnHTML}
+      <div class="meld-chips">${chips || (showDrawn ? '' : '<span class="zone-empty">门子</span>')}</div>
     </div>`;
   };
 
@@ -826,16 +858,21 @@ function render(state: GameState, events: { text: string }[]): void {
         const idx = chiActions.indexOf(a);
         addMark(a.cardIds, 'chi', '吃', `chi${idx}`);
       } else if ((a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') && drawnCard) {
-        const ids = myPlayer.hand.filter((c) => sameFace(c, drawnCard)).map((c) => c.id);
+        // 刚摸到的牌单独显示在门子区，这里只标记手牌里与它同牌面的那几张
+        const ids = myPlayer.hand
+          .filter((c) => c.id !== drawnCard.id && sameFace(c, drawnCard))
+          .map((c) => c.id);
         const label = a.type === 'saochuan' ? '扫穿' : a.type === 'kaiduo' ? '开舵' : '扫';
         addMark(ids, a.type, label, a.type);
       }
     }
   }
 
-  // 自动按"比"分组：每 3-4 张码成一小堆，散牌单列
-  const groups = groupHand(myPlayer.hand);
-  const myHandOil = groups.reduce((sum, g) => sum + g.oil, 0);
+  // 自动按"比"分组：每 3-4 张码成一小堆，散牌单列；刚摸到的牌已单独显示在门子区，不再并入这里
+  const displayHand = myDrawn ? myPlayer.hand.filter((c) => c.id !== myDrawn.id) : myPlayer.hand;
+  const groups = groupHand(displayHand);
+  // 当前油仍按内核完整手牌（含刚摸到的牌）计算，保持与胡牌/扫的判定口径一致
+  const myHandOil = groupHand(myPlayer.hand).reduce((sum, g) => sum + g.oil, 0);
   const myOil = myTableOil + myHandOil;
   const handHTML = groups.map((g) => {
     const cards = g.cards.map((c) => {
@@ -955,7 +992,7 @@ function render(state: GameState, events: { text: string }[]): void {
           ${view.left >= 0 ? discardSlotHTML(view.left) : ''}
           <div class="my-area ${myTurn ? 'active' : ''}">
             ${meldZoneHTML(me)}
-            <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}</span><span class="oil" title="门子 ${myTableOil} 油 + 手牌 ${myHandOil} 油">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
+            <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${drawOps.length ? `<b class="drawn-hint">${drawOps.length === 1 ? `${DRAW_OP_LABEL[drawOps[0].type]} · 点下方「${DRAW_OP_BTN[drawOps[0].type]}」` : `${drawOps.map((o) => DRAW_OP_LABEL[o.type]).join(' / ')} · 点下方对应按钮`}</b>` : ''}</span><span class="oil" title="门子 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
             <div class="my-hand">${handHTML}</div>
           </div>
           ${discardSlotHTML(me)}
