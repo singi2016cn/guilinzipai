@@ -103,6 +103,7 @@ export function createGame(
     lastDraw: undefined,
     currentSeat: dealer,
     pendingResponses: [],
+    passedSeats: [],
     log: [],
     round: 1,
   };
@@ -171,6 +172,8 @@ export function legalActions(state: GameState, seat: number): Action[] {
   if (state.phase === 'response' && state.lastDiscard) {
     const target = state.lastDiscard.card;
     if (state.lastDiscard.seat === seat) return [];
+    // 本次弃牌已经过牌的座位不能再响应（也不能重复过牌）
+    if (state.passedSeats?.includes(seat)) return [];
     const actions: Action[] = [];
     const sameAll = matchingInHand(player.hand, target); // 手牌中同牌面张数
     if (sameAll.length >= 2) actions.push({ type: 'peng', seat, cardId: target.id });
@@ -217,12 +220,34 @@ function commitClaim(state: GameState, action: Action, meld: Meld, target: Card,
       phase: 'discard',
       currentSeat: action.seat,
       pendingResponses: [],
+      passedSeats: [],
     },
     events: [{
       type: action.type, seat: action.seat,
       text: `座位 ${action.seat} ${action.type === 'chi' ? '吃' : action.type}${xiahuoText}`,
     }],
   };
+}
+
+// 响应阶段是否已经没有「还能响应（碰/吃/胡 等，不含过）且尚未表态」的座位：
+// 若没有，本轮响应结束 —— 弃牌留在出牌区（弃牌），由出牌者的下家摸牌；返回推进后的结果，否则返回 null
+function advanceIfResponseOver(state: GameState): ApplyResult | null {
+  if (state.phase !== 'response' || !state.lastDiscard) return null;
+  const passed = state.passedSeats ?? [];
+  const stillCanClaim = state.players.some(
+    (p) => p.seat !== state.lastDiscard!.seat
+      && !passed.includes(p.seat)
+      && legalActions(state, p.seat).some((a) => a.type !== 'pass'),
+  );
+  if (stillCanClaim) return null;
+  const drawer = nextSeat(state.lastDiscard.seat, state.config.playerCount);
+  return drawOne({
+    ...state,
+    currentSeat: drawer,
+    phase: 'draw',
+    lastDiscard: undefined,
+    passedSeats: [],
+  });
 }
 
 function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'discard'): ApplyResult {
@@ -311,19 +336,22 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
   switch (action.type) {
     case 'discard': {
       const card = state.players[action.seat].hand.find((c) => c.id === action.cardId)!;
-      return {
-        state: {
-          ...next,
-          players: next.players.map((p) =>
-            p.seat === action.seat ? { ...p, hand: removeCards(p.hand, [card.id]) } : p,
-          ),
-          discards: [...next.discards, { seat: action.seat, card }],
-          lastDiscard: { seat: action.seat, card },
-          lastDraw: undefined,
-          phase: 'response',
-        },
-        events: [{ type: 'discard', seat: action.seat, text: '出牌' }],
+      const discardEvent = { type: 'discard', seat: action.seat, text: '出牌' };
+      const afterDiscard: GameState = {
+        ...next,
+        players: next.players.map((p) =>
+          p.seat === action.seat ? { ...p, hand: removeCards(p.hand, [card.id]) } : p,
+        ),
+        discards: [...next.discards, { seat: action.seat, card }],
+        lastDiscard: { seat: action.seat, card },
+        lastDraw: undefined,
+        phase: 'response',
+        passedSeats: [],
       };
+      // 没有任何其他家能响应（碰/吃/胡等）时，不必停在响应阶段：直接由下家摸牌，这张牌留在出牌区
+      const closed = advanceIfResponseOver(afterDiscard);
+      if (closed) return { state: closed.state, events: [discardEvent, ...closed.events] };
+      return { state: afterDiscard, events: [discardEvent] };
     }
     case 'hu': {
       return settleWin(next, action.seat, state.phase === 'discard' ? 'self-draw' : 'discard');
@@ -404,14 +432,21 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           phase: 'discard',
           lastDraw: undefined,
           currentSeat: action.seat,
+          passedSeats: [],
         },
         events: [{ type: action.type, seat: action.seat, text: `座位 ${action.seat} ${action.type}` }],
       };
     }
     case 'pass': {
-      // 轮到出牌者的下家摸牌（简化：单人 pass 即视为无人响应）
-      const drawer = nextSeat(state.lastDiscard!.seat, state.config.playerCount);
-      return drawOne({ ...next, currentSeat: drawer, phase: 'draw', lastDiscard: undefined });
+      // 某一家「过」只表示这一家放弃本次弃牌，不等于整轮响应结束：
+      // 若还有别的家能响应（如别人要碰、下家要吃），响应阶段继续等他们表态；
+      // 所有能响应的座位都过了（或已碰/吃/胡）才由出牌者的下家摸牌，弃牌留在出牌区
+      const passedSeats = [...new Set([...(state.passedSeats ?? []), action.seat])];
+      const waiting: GameState = { ...next, passedSeats };
+      const passEvent = { type: 'pass', seat: action.seat, text: '过' };
+      const closed = advanceIfResponseOver(waiting);
+      if (closed) return { state: closed.state, events: [passEvent, ...closed.events] };
+      return { state: waiting, events: [passEvent] };
     }
     case 'draw': {
       return drawOne(next);
@@ -429,6 +464,7 @@ export function stateHash(state: GameState): string {
       `${p.seat}:${p.hand.map((c) => c.id).join(',')}:${p.melds.map((m) => m.type + m.cards.map((c) => c.id).join('')).join(';')}`,
     ).join('|'),
     state.discards.map((d) => d.card.id).join('|'),
+    (state.passedSeats ?? []).join(','),
   ];
   let h = 2166136261;
   const s = parts.join('#');

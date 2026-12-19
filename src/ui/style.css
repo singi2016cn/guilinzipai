@@ -268,6 +268,8 @@ body {
   display: flex; flex-direction: row; align-items: flex-start; justify-content: flex-start;
   gap: 4px; min-width: 0; min-height: 0;
   max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+  /* 给门子底部的「下火 / 盖」小角标留出显示空间（负外边距保持外部占位不变） */
+  padding-bottom: 7px; margin-bottom: -7px;
 }
 .meld-chips::-webkit-scrollbar { display: none; }
 /* 一组门子 = 一列竖向堆叠的牌（与手牌成比组一致）：前几张只露上端字，最下面一张完整可见。
@@ -287,6 +289,17 @@ body {
   padding: 2px 4px; border-radius: 5px; white-space: nowrap;
   background: #e07b39; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45);
   pointer-events: none;
+}
+/* 盖牌的门子（扫 / 坎 / 扫穿）：不向其他玩家展示牌面 ——
+   对手的只显示盖着的牌背（.covered）；自己的本人可看牌面，但也标「盖」提醒其他人看不到 */
+.meld.concealed { background: rgba(18, 34, 48, .45); box-shadow: inset 0 0 0 1px rgba(150, 185, 210, .5); }
+.meld.covered .card.back { border-color: rgba(160, 195, 220, .55); box-shadow: inset 0 0 0 2px rgba(255,255,255,.1), 0 2px 5px rgba(0,0,0,.35); }
+.cover-tag {
+  position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); z-index: 6;
+  font-family: sans-serif; font-size: 8px; font-weight: 700; line-height: 1;
+  padding: 2px 5px; border-radius: 5px; white-space: nowrap;
+  background: #2b3f52; color: #dcebf5;
+  box-shadow: 0 1px 4px rgba(0,0,0,.45), inset 0 0 0 1px rgba(185, 212, 232, .55);
 }
 .zone-empty { font-size: 11px; color: rgba(255,255,255,.42); padding: 1px 2px; }
 .meld-zone .zone-empty { letter-spacing: 1px; }
@@ -308,6 +321,8 @@ body {
   padding: 2px 5px; border-radius: 99px; background: var(--gold); color: #4a3a00;
   box-shadow: 0 1px 4px rgba(0,0,0,.4); pointer-events: none; white-space: nowrap;
 }
+/* 摸到的牌能扫 / 扫穿时：扫是盖牌，这张牌不向其他玩家展示牌面（本人仍看清牌面，摸牌标「摸 · 盖」） */
+.drawn-flag.will-cover { background: #2b3f52; color: #dcebf5; box-shadow: 0 1px 4px rgba(0,0,0,.45), inset 0 0 0 1px rgba(185, 212, 232, .55); pointer-events: auto; }
 .drawn-slot.has-op .drawn-card {
   border-color: var(--mark);
   box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.65), 0 0 0 2.5px var(--mark), 0 0 14px var(--mark), 0 2px 5px rgba(0,0,0,.35);
@@ -700,6 +715,7 @@ body {
   .meld-zone.has-drawn { padding-top: 9px; padding-bottom: 4px; }
   .drawn-slot { margin-left: 0; }
   .xiahuo-tag { bottom: -5px; }
+  .cover-tag { bottom: -5px; }
   .discard-zone { padding: 4px 5px 5px; gap: 3px; }
   .discard-river { max-height: min(180px, 24vh); padding: 4px; }
   .discard-tile + .discard-tile { margin-top: -52px; }
@@ -737,6 +753,7 @@ body {
   .meld .card { width: 16px; height: 36px; font-size: 10px; padding: 3px 0 0; justify-content: flex-start; border-radius: 50% 50% 50% 50% / 12% 12% 12% 12%; }
   .meld .card .glyph-flip { display: none; }
   .meld .card + .card { margin-top: -21px; }
+  .cover-tag { font-size: 7px; padding: 1px 3px; bottom: -4px; }
   .discard-zone { padding: 4px 4px 5px; gap: 3px; border-radius: 10px; max-width: 100%; }
   .zone-title { font-size: 9px; gap: 2px; letter-spacing: 0; }
   .zone-title .wind-tag { width: 14px; height: 14px; font-size: 9px; }
@@ -754,7 +771,7 @@ body {
 }
 
 /* 手机端简化显示：所有牌统一成「一个方框字」的小牌（单字居中），
-   手牌不再竖叠、横向排开；门子每摞竖着堆叠；电脑端 / 大屏不进入此档，保持完整真实牌面 */
+   手牌与门子都不再竖叠、横向排开；电脑端 / 大屏不进入此档，保持完整真实牌面 */
 @media (max-width: 600px) {
   .card {
     width: 34px; height: 46px; font-size: 25px; padding: 0;
@@ -773,19 +790,20 @@ body {
   .hand-group.formed .card + .card { margin-top: 0; }
   .hand-group.loose { gap: 3px; row-gap: 6px; }
 
-  /* 门子区：单字方框小牌，一组门子竖着堆成一摞（前几张只露上端字，最下面一张完整可见），多组横向排开 */
+  /* 门子区：单字方框小牌，一组门子横向排开（手机上方框足够小，不再竖着堆叠），多组横向排开 */
   .meld-zone { padding: 8px 4px 5px; gap: 3px; }
   .meld-chips { gap: 3px; }
-  .meld { padding: 1px 2px 3px; }
+  .meld { padding: 1px 2px 3px; flex-direction: row; align-items: flex-start; gap: 1px; }
   /* 下家 / 上家门子区在头像前方，手机屏窄：固定占用头像前方一段宽度，放不下时换行堆叠，避免伸到桌心压住牌墙 */
   .seat-right .meld-zone, .seat-left .meld-zone { width: calc(50vw - 100px); }
   .seat-right .meld-chips, .seat-left .meld-chips { flex-wrap: wrap; justify-content: center; row-gap: 3px; overflow: visible; }
   .meld .card {
-    width: 17px; height: 24px; font-size: 13px; padding: 2px 0 0;
-    justify-content: flex-start; border-radius: 4px;
+    width: 17px; height: 24px; font-size: 13px; padding: 0;
+    justify-content: center; border-radius: 3px;
   }
-  .meld .card + .card { margin-top: -10px; }
+  .meld .card + .card { margin-top: 0; }
   .xiahuo-tag { font-size: 7px; padding: 1px 3px; bottom: -4px; }
+  .cover-tag { font-size: 7px; padding: 1px 3px; bottom: -4px; }
   /* 刚摸到的牌：保持与手牌一致的单字方框大小，方便点击，不被门子区小牌压小 */
   .meld-zone.has-drawn { padding-top: 11px; padding-bottom: 6px; }
   .drawn-slot { gap: 3px; margin-left: 0; }

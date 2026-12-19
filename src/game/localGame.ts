@@ -1,4 +1,4 @@
-import type { Action, GameState, GameConfig, ApplyResult } from '../core/types';
+import type { Action, ActionType, GameState, GameConfig, ApplyResult } from '../core/types';
 import { applyAction, createGame, setConfig, legalActions } from '../core/game';
 import { chooseAction, type Difficulty } from '../ai/ai';
 
@@ -6,6 +6,27 @@ export type SeatController = 'human' | 'ai';
 
 // 电脑玩法（单机 vs AI）人数上限 3 人：一般 3 人局，少于 3 个真人时其余座位由 AI 托管
 export const MAX_LOCAL_PLAYERS = 3;
+
+// 响应弃牌时的优先级（从高到低）：胡 > 碰 / 开舵 / 扫穿 / 扫 > 吃。
+// 同一档里按出牌后的座位顺序（下家 → 对家 → 上家）依次表态；碰/胡 没表态前，下家不能先吃
+export const CLAIM_PRIORITY: ActionType[][] = [
+  ['hu'],
+  ['peng', 'kaiduo', 'saochuan', 'kan'],
+  ['chi'],
+];
+
+// 只看某个座位对本次弃牌的「吃/碰/胡」等响应（不含过）
+function claimsOf(state: GameState, seat: number): Action[] {
+  return legalActions(state, seat).filter((a) => a.type !== 'pass');
+}
+
+// 这一组响应属于第几档（数字越小优先级越高）
+function claimTier(claims: Action[]): number {
+  for (let i = 0; i < CLAIM_PRIORITY.length; i++) {
+    if (claims.some((a) => CLAIM_PRIORITY[i].includes(a.type))) return i;
+  }
+  return CLAIM_PRIORITY.length;
+}
 
 function clampLocalConfig(config: Partial<GameConfig>): Partial<GameConfig> {
   if (config.playerCount === undefined) return config;
@@ -79,15 +100,29 @@ export class LocalGame {
       const s = this.state;
       if (s.phase === 'game-over' || s.phase === 'lobby') break;
 
-      // 响应阶段：所有可响应的 AI 座位做决定；玩家座位等待
-      if (s.phase === 'response') {
-        const pending = s.players.filter(
-          (p) => p.seat !== s.lastDiscard?.seat
-            && this.controllers[p.seat] === 'ai',
-        );
-        if (pending.length === 0) break;
-        const seat = pending[0].seat;
-        const action = chooseAction(s, seat, this.difficulty);
+      // 响应阶段：按「优先级 → 出牌后的座位顺序」找下一个该表态的座位。
+      // 排在前面的是玩家 → 停下来等玩家点（玩家此时看到的按钮就是最高优先级的合法响应）；
+      // 排在前面的是 AI → 由 AI 决定（碰/吃/胡 或过）；AI 过只代表它自己放弃，响应继续等后面的人
+      if (s.phase === 'response' && s.lastDiscard) {
+        const discarder = s.lastDiscard.seat;
+        const passed = s.passedSeats ?? [];
+        const count = s.config.playerCount;
+        let targetSeat: number | null = null;
+        for (let tier = 0; tier < CLAIM_PRIORITY.length && targetSeat === null; tier++) {
+          for (let i = 1; i < count; i++) {
+            const seat = (discarder + i) % count;
+            if (passed.includes(seat)) continue;
+            const claims = claimsOf(s, seat);
+            if (claims.length && claimTier(claims) === tier) {
+              targetSeat = seat;
+              break;
+            }
+          }
+        }
+        // 没有可响应的座位了（正常情况下内核已把响应结束并让下家摸牌，这里只作兜底）
+        if (targetSeat === null) break;
+        if (this.controllers[targetSeat] !== 'ai') break; // 等玩家表态
+        const action = chooseAction(s, targetSeat, this.difficulty);
         if (!action) break;
         const result = applyAction(s, action);
         if (result.error) break;

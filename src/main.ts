@@ -313,6 +313,9 @@ function showRules(): void {
           <ul>
             <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子排在门子堆叠的最下面。</li>
             <li><b>响应优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 / 碰 &gt; 吃。</li>
+            <li><b>碰优先于吃</b>：同一张弃牌如果别家要碰（或胡），先给要碰 / 胡 的家；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
+            <li><b>过牌只代表自己不要</b>：你点了「过」，其他家仍然可以继续碰 / 吃 / 胡，等所有能响应的家都表过态才结束。</li>
+            <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到门子区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
             <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌。</li>
           </ul>
@@ -787,12 +790,15 @@ function render(state: GameState, events: { text: string }[]): void {
     let drawnHTML = '';
     if (showDrawn && myDrawn) {
       const opCls = drawOps.length ? `act-mark act-${drawOps[0].type}` : '';
+      // 摸到的这张牌能扫 / 扫穿时，扫是盖牌：对其他人不展示牌面（这里仍让本人看清牌面，并标「盖」）
+      const willCover = drawOps.some((o) => o.type === 'kan' || o.type === 'saochuan');
       const opsHTML = drawOps.length
         ? `<span class="drawn-ops">${drawOps.map((o) => `<span class="drawn-op act-${o.type}">${DRAW_OP_LABEL[o.type] ?? '可操作'}</span>`).join('')}</span>`
         : '';
-      drawnHTML = `<div class="drawn-slot${drawOps.length ? ' has-op' : ''}">
+      drawnHTML = `<div class="drawn-slot${drawOps.length ? ' has-op' : ''}${willCover ? ' will-cover' : ''}">
         <div class="drawn-card-box">
           <span class="drawn-flag">摸</span>
+          ${willCover ? '<span class="cover-tag drawn-cover" title="可扫：扫是盖牌，这张牌盖着放，不向其他玩家展示牌面；只有你自己能看到">盖</span>' : ''}
           ${cardHTML(myDrawn, `drawn-card ${canDiscard ? 'selectable' : ''} ${opCls}`)}
         </div>
         ${opsHTML}
@@ -800,10 +806,21 @@ function render(state: GameState, events: { text: string }[]): void {
     }
     const chips = p.melds.map((m) => {
       const label = MELD_LABELS[m.type] ?? '比';
-      // 与手牌同一套标准字牌（同尺寸、同样式），PC 大屏不简化
-      const cards = meldStackCards(m).map((c) => cardHTML(c)).join('');
+      const mine = p.seat === me;
+      // 盖牌门子（扫 / 坎 / 扫穿）：不向其他玩家展示牌面 —— 对手的只显示盖着的牌背；
+      // 自己的本人能看牌面，但标「盖」提醒这是盖牌。其余门子（吃 / 碰 / 开舵 / 下火）直接亮出牌面
+      const hideFaces = !!m.concealed && !mine;
+      const cards = hideFaces
+        ? meldStackCards(m).map(() => '<div class="card back"></div>').join('')
+        : meldStackCards(m).map((c) => cardHTML(c)).join('');
       const tag = m.xiahuo ? '下火 · ' : '';
-      return `<div class="meld ${m.xiahuo ? 'xiahuo' : ''}" title="${windOf(state, p.seat)}家 · ${tag}${label}">${cards}${m.xiahuo ? '<span class="xiahuo-tag">下火</span>' : ''}</div>`;
+      const coverTag = m.concealed
+        ? `<span class="cover-tag" title="${mine ? '盖牌：牌面只有你自己能看到，不向其他玩家展示' : '盖牌：牌面不向其他人展示'}">盖</span>`
+        : '';
+      const coverNote = m.concealed ? (hideFaces ? '（盖牌 · 不展示牌面）' : '（盖牌）') : '';
+      const cls = ['meld', m.xiahuo ? 'xiahuo' : '', m.concealed ? 'concealed' : '', hideFaces ? 'covered' : '']
+        .filter(Boolean).join(' ');
+      return `<div class="${cls}" title="${windOf(state, p.seat)}家 · ${tag}${label}${coverNote}">${cards}${coverTag}${m.xiahuo ? '<span class="xiahuo-tag">下火</span>' : ''}</div>`;
     }).join('');
     const isEmpty = !p.melds.length && !showDrawn;
     return `<div class="meld-zone seat-${view.rel(p.seat)} ${isEmpty ? 'empty' : ''} ${showDrawn ? 'has-drawn' : ''}" title="${windOf(state, p.seat)}家门子区">

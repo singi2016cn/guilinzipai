@@ -165,6 +165,7 @@ export interface GameState {
   lastDraw?: { seat: number; card: Card };
   currentSeat: number;      // 当前行动座位
   pendingResponses: Action[];
+  passedSeats?: number[];   // 响应阶段已经表态「过」的座位：本次弃牌不能再响应；全部可响应者都过了才由下家摸牌
   winInfo?: WinInfo;
   settleResult?: SettleResult;
   log: Action[];            // 已接受动作，用于重连/回放
