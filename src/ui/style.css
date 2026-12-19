@@ -272,8 +272,8 @@ body {
   padding-bottom: 7px; margin-bottom: -7px;
 }
 .meld-chips::-webkit-scrollbar { display: none; }
-/* 一组门子 = 一列竖向堆叠的牌（与手牌成比组一致）：前几张只露上端字，最下面一张完整可见。
-   凑成这组门子的那张牌（吃/碰的弃牌或摸到的牌）放在 DOM 末尾，即整摞最下面 */
+/* 一组门子 = 一列竖向堆叠的牌（与手牌成比组一致）：从上往下数的第一张是"压在最下面"那张（只露上端字），
+   凑成这组门子的那张牌（吃/碰的弃牌或摸到的牌）放在 DOM 第一张；最后一张完整可见 */
 .meld {
   position: relative; flex: 0 0 auto;
   display: flex; flex-direction: column; align-items: center; gap: 0;

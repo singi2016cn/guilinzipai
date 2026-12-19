@@ -2,7 +2,7 @@ import './ui/style.css';
 import type { Action, GameConfig, GameState, Card, Meld, WakeRound } from './core/types';
 import { cardLabel, sortHand } from './core/cards';
 import { sumOil, meldOil, lockedSameGroups } from './core/melds';
-import { groupHand, MELD_LABELS } from './core/grouping';
+import { groupHand, meldStackCards, MELD_LABELS } from './core/grouping';
 import { chooseAction } from './ai/ai';
 import { LocalGame } from './game/localGame';
 import { applyAction } from './core/game';
@@ -140,15 +140,10 @@ function cardHTML(card: Card, cls = '', owner = '', extra = '', inner = ''): str
   return `<div class="card ${card.color === 'red' ? 'red' : ''} ${cls}" data-card="${card.id}"${extra}>${ownerHTML}<span class="glyph">${label}</span><span class="glyph glyph-flip">${label}</span>${inner}</div>`;
 }
 
-// 门子竖向堆叠顺序：按牌面从小到大自上而下；凑成这组门子的那张牌（吃/碰的弃牌或摸到的牌）
-// 放在最下面（DOM 末尾，前面几张只露上端字，最下面这张完整可见）
-function meldStackCards(m: Meld): Card[] {
-  const sorted = sortHand(m.cards);
-  if (!m.claimedId) return sorted;
-  const claimed = sorted.find((c) => c.id === m.claimedId);
-  if (!claimed) return sorted;
-  return [...sorted.filter((c) => c.id !== m.claimedId), claimed];
-}
+// 门子竖向堆叠顺序见 core/grouping.ts 的 meldStackCards：
+// 凑成这组门子的那张牌放在【第一张】——视觉上从上往下数的第一张就是"压在最下面"那张
+// （被后面的牌盖住、只露上端字），所以吃进来的那张（以及下火门子里同牌面的那张）看上去是被压在最下面的。
+// 其余牌按牌面从小到大排在其后，最后一张完整可见。
 
 // 桌心牌墙（摸牌堆）：不堆叠，只展示一张牌背，下面标剩余张数
 function wallHTML(count: number): string {
@@ -309,7 +304,7 @@ function showRules(): void {
             </tbody>
           </table></div>
           <ul>
-            <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子排在门子堆叠的最下面。</li>
+            <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子紧跟在主门子后面排开。</li>
             <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 &gt; 碰 &gt; 吃。扫、扫穿、开舵都是<b>强制动作</b>——能扫一定扫、能开舵一定开舵，此时不能打牌（也就不能把牌打出去让别人碰）、不能碰。</li>
             <li><b>开舵优先于碰</b>：同一张弃牌，能开舵（手里已有三张同牌）就一定开舵，不能碰；能胡先胡；然后才是碰；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
             <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进门子区，不能拆开打、不能拆成对、也不能拿去吃或下火；<b>四张一样的更不能拆</b>——起手就直接留在手上（不自动扫穿），整组锁住：不能打出去、不能拆成对、不能拿去吃或下火，胡牌时整组算一个扫穿。</li>
@@ -361,7 +356,7 @@ function showRules(): void {
           <h2><i>9</i>界面与操作提示</h2>
           <ul>
             <li>手牌按「比」自动分组并标出油数；轮到你出牌时，直接点击想打出的那张手牌即可。吃、碰、胡、扫、扫穿按钮会出现在手牌上方，不想响应点「过」。</li>
-            <li>门子区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组门子竖着堆成一摞（前面几张露上端字，凑成这组的那张牌压在最下面完整可见），多组门子从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙也用同样的牌背堆成一摞。</li>
+            <li>门子区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组门子竖着堆成一摞——<b>从上往下数的第一张就是压在最下面那张</b>（被上面的牌盖住、只露上端字），所以吃进来的那张（以及下火门子里同牌面的那张）就放在第一张；其余牌依次叠上来，最后一张完整可见。多组门子从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙用一张牌背表示，另标「牌墙 N 张」。</li>
             <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
             <li>结算页会摊开胡家整套牌：金框「胡」是胡牌张，青蓝框「醒」是翻醒命中的牌，并列出折算与每家赔付明细。</li>
           </ul>
@@ -792,7 +787,8 @@ function render(state: GameState, events: { text: string }[]): void {
   const hasSeat = (seat: number): boolean => Boolean(state.players[seat]);
 
   // 某家的门子区：门子区在牌桌上、各家自己的正前方（我的在手牌上方、对家的在头像下方、下家的在头像左侧）。
-  // 一组门子竖向堆叠成一摞（与手牌成比组一致）：前面几张只露上端字，凑成这组的那张牌压在最下面完整可见；
+  // 一组门子竖向堆叠成一摞（与手牌成比组一致）：从上往下数的第一张是"压在最下面"那张（只露上端字），
+  // 凑成这组的那张牌（吃进来的牌）就放在第一张；其余牌依次叠上来，最后一张完整可见；
   // 多组门子从左到右排开（先形成的在左，下火组紧随主门子并带「下火」角标）。
   // 我的门子区里额外放「刚摸到的牌」：标「摸」，放在门子右侧；可胡/可扫/可扫穿时亮起对应操作提示
   const meldZoneHTML = (seat: number): string => {

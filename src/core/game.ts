@@ -490,7 +490,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           meld = { type: opt.type, cards: opt.cards, concealed: false, fromSeat, claimedId: target.id };
           // 下火（下比）：吃进 target 后，手里其余同牌面的牌若还能组成顺子 / 一二三 / 二七十 / 大小搭，
           // 必须把这些组合一并亮到门子区（不能再留在手里）；与吃进牌同牌面的那张记为该门子的 claimedId，
-          // 界面堆叠时把它放在最下面（如吃小四后，主门子与下火门子里的小四都压在最下面）
+          // 界面堆叠时把它放在第一张（视觉上压在最下面：如吃小四后，主门子与下火门子里的小四都压在最下面）
           const rest = removeCards(hand, opt.cards.map((c) => c.id));
           xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => {
             const claimed = m.cards.find((c) => sameCard(c, target));

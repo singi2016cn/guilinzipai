@@ -1,4 +1,4 @@
-import type { Card, MeldType } from './types';
+import type { Card, Meld, MeldType } from './types';
 import { sortHand } from './cards';
 import { identifyMelds, meldOil, type MeldOption } from './melds';
 
@@ -88,4 +88,16 @@ export function groupHand(hand: Card[]): HandGroup[] {
     groups.push({ cards: sortHand(pool), type: 'loose', oil: 0, label: '散牌' });
   }
   return groups;
+}
+
+// 门子竖向堆叠顺序（D-033）：一组门子竖着叠时，**从上往下数的第一张就是"压在最下面"那张**
+// （被后面的牌盖住、只露上端字），所以凑成这组门子的那张牌（吃/碰的弃牌或摸到的牌；
+// 下火门子记与吃进牌同牌面的那张）排在第一张，看上去就是被压在最下面。
+// 其余牌按牌面从小到大排在其后，最后一张完整可见。
+export function meldStackCards(m: Meld): Card[] {
+  const sorted = sortHand(m.cards);
+  if (!m.claimedId) return sorted;
+  const claimed = sorted.find((c) => c.id === m.claimedId);
+  if (!claimed) return sorted;
+  return [claimed, ...sorted.filter((c) => c.id !== m.claimedId)];
 }
