@@ -28,6 +28,7 @@ export interface Meld {
   cards: Card[];
   concealed: boolean;   // 扫/坎/扫穿为 true
   fromSeat?: number;    // 吃/碰来源
+  claimedId?: string;   // 凑成这组门子的那张牌（吃/碰的弃牌或摸到的牌），界面把它压在门子堆叠最下面
   xiahuo?: boolean;     // 下火：吃牌后手中同牌面的牌还能成顺子/大小搭，被迫一并亮出的门子
 }
 

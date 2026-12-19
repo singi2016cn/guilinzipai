@@ -351,16 +351,21 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
             ...(action.cardIds ?? []).map((id) => hand.find((c) => c.id === id)!),
           ];
           const opt = identifyMelds(cards).find((m) => m.type === action.meldType)!;
-          meld = { type: opt.type, cards: opt.cards, concealed: false, fromSeat };
+          meld = { type: opt.type, cards: opt.cards, concealed: false, fromSeat, claimedId: target.id };
           // 下火（下比）：吃进 target 后，手里其余同牌面的牌若还能组成顺子 / 一二三 / 二七十 / 大小搭，
-          // 必须把这些组合一并亮到门子区（不能再留在手里）
+          // 必须把这些组合一并亮到门子区（不能再留在手里）；与吃进牌同牌面的那张记为该门子的 claimedId，
+          // 界面堆叠时把它放在最下面（如吃小四后，主门子与下火门子里的小四都压在最下面）
           const rest = removeCards(hand, opt.cards.map((c) => c.id));
-          xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => ({
-            type: m.type,
-            cards: sortHand(m.cards),
-            concealed: false,
-            xiahuo: true,
-          }));
+          xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => {
+            const claimed = m.cards.find((c) => sameCard(c, target));
+            return {
+              type: m.type,
+              cards: sortHand(m.cards),
+              concealed: false,
+              xiahuo: true,
+              ...(claimed ? { claimedId: claimed.id } : {}),
+            };
+          });
         } else {
           const count = action.type === 'kaiduo' ? 4 : 3;
           const same = [target, ...matchesExcluding(hand, target)];
@@ -369,6 +374,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
             cards: same.slice(0, count),
             concealed: false,
             fromSeat,
+            claimedId: target.id,
           };
         }
         return commitClaim(next, action, meld, target, xiahuoMelds);
@@ -382,6 +388,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         type: typeMap[action.type],
         cards: same.slice(0, count),
         concealed: action.type === 'kan' || action.type === 'saochuan',
+        claimedId: target.id,
       };
       // 自摸成门子后仍需打一张牌，回到 discard 阶段（不换人）
       const usedIds = new Set(meld.cards.map((c) => c.id));

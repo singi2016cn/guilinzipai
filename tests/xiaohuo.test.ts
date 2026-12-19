@@ -60,6 +60,59 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     expect(melds[0].type).toBe('big-small-pair');
   });
 
+  it('吃牌门子记下 claimedId：吃进来的牌 + 下火门子中同牌面的那张（界面压在最下面）', () => {
+    const target = mk('lower', 4, 4);
+    const eatenHand = [mk('lower', 5, 1), mk('lower', 6, 1)];
+    const xiaohuoCards = [mk('lower', 4, 1), mk('lower', 5, 2), mk('lower', 6, 2)];
+    const state = chiState([...eatenHand, ...xiaohuoCards, ...fillers()], target);
+    const chi = legalActions(state, 0).find((a) => a.type === 'chi' && a.meldType === 'sequence');
+    expect(chi).toBeDefined();
+
+    const res = applyAction(state, chi!);
+    expect(res.error).toBeUndefined();
+    const p0 = res.state.players[0];
+    expect(p0.melds).toHaveLength(2);
+    expect(p0.melds[0].claimedId).toBe(target.id);
+    expect(p0.melds[1].xiahuo).toBe(true);
+    expect(p0.melds[1].claimedId).toBe(xiaohuoCards[0].id);
+  });
+
+  it('碰牌、自摸成门子也记下 claimedId（凑成门子的那张牌）', () => {
+    // 碰：对家打出的牌是 target
+    const target = mk('lower', 8, 9);
+    const pengState = chiState([mk('lower', 8, 1), mk('lower', 8, 2), ...fillers()], target);
+    const peng = legalActions(pengState, 0).find((a) => a.type === 'peng');
+    expect(peng).toBeDefined();
+    const pengRes = applyAction(pengState, peng!);
+    expect(pengRes.error).toBeUndefined();
+    const pengMeld = pengRes.state.players[0].melds[0];
+    expect(pengMeld.type).toBe('peng');
+    expect(pengMeld.claimedId).toBe(target.id);
+    expect(pengMeld.cards.find((c) => c.id === pengMeld.claimedId)).toBeDefined();
+
+    // 自摸成门子（扫/坎）：摸到的牌是 drawn
+    const base = createGame(
+      { seed: 5, playerCount: 3, oilThreshold: 10, wakeMode: 'none' },
+      { fixedDealer: 0 },
+    );
+    const drawn = mk('upper', 7, 9);
+    const hand = [drawn, mk('upper', 7, 1), mk('upper', 7, 2), ...fillers()];
+    const drawState: GameState = {
+      ...base,
+      phase: 'discard',
+      currentSeat: 0,
+      lastDraw: { seat: 0, card: drawn },
+      players: base.players.map((p) => (p.seat === 0 ? { ...p, hand, melds: [] } : p)),
+    };
+    const kan = legalActions(drawState, 0).find((a) => a.type === 'kan');
+    expect(kan).toBeDefined();
+    const kanRes = applyAction(drawState, kan!);
+    expect(kanRes.error).toBeUndefined();
+    const kanMeld = kanRes.state.players[0].melds[0];
+    expect(kanMeld.type).toBe('kan');
+    expect(kanMeld.claimedId).toBe(drawn.id);
+  });
+
   it('吃进小四并完成下火：主门子 + 下火门子都进桌面，对应手牌移出，牌数不丢', () => {
     const target = mk('lower', 4, 4);
     const eatenHand = [mk('lower', 5, 1), mk('lower', 6, 1)];

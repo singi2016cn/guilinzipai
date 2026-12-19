@@ -140,6 +140,26 @@ function cardHTML(card: Card, cls = '', owner = '', extra = '', inner = ''): str
   return `<div class="card ${card.color === 'red' ? 'red' : ''} ${cls}" data-card="${card.id}"${extra}>${ownerHTML}<span class="glyph">${label}</span><span class="glyph glyph-flip">${label}</span>${inner}</div>`;
 }
 
+// 门子竖向堆叠顺序：按牌面从小到大自上而下；凑成这组门子的那张牌（吃/碰的弃牌或摸到的牌）
+// 放在最下面（DOM 末尾，前面几张只露上端字，最下面这张完整可见）
+function meldStackCards(m: Meld): Card[] {
+  const sorted = sortHand(m.cards);
+  if (!m.claimedId) return sorted;
+  const claimed = sorted.find((c) => c.id === m.claimedId);
+  if (!claimed) return sorted;
+  return [...sorted.filter((c) => c.id !== m.claimedId), claimed];
+}
+
+// 桌心牌墙（摸牌堆）：与其他牌一样用同一套牌背 .card.back 竖着堆成一摞，下面标剩余张数
+function wallHTML(count: number): string {
+  const backs = Array.from({ length: 3 }, (_, i) =>
+    `<div class="wall-card" style="z-index:${3 - i}"><div class="card back"></div></div>`).join('');
+  return `<div class="wall-count" title="牌墙剩余 ${count} 张">
+    <div class="wall-pile${count === 0 ? ' empty' : ''}">${backs}</div>
+    <span class="wall-label"><span class="wl-cap">牌墙</span><span class="wl-num"><b>${count}</b> 张</span></span>
+  </div>`;
+}
+
 function showSetup(): void {
   clearTurnTimer();
   tutorial = null;
@@ -339,7 +359,7 @@ function showRules(): void {
           <h2><i>9</i>界面与操作提示</h2>
           <ul>
             <li>手牌按「比」自动分组并标出油数；轮到你出牌时，直接点击想打出的那张手牌即可。吃、碰、胡、扫、扫穿按钮会出现在手牌上方，不想响应点「过」。</li>
-            <li>每家头像上方的区域是<b>门子区</b>，右手边角落是<b>出牌区</b>：牌竖着堆叠、最新一张压在最上面；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。</li>
+            <li>门子区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组门子竖着堆成一摞（前面几张露上端字，凑成这组的那张牌压在最下面完整可见），多组门子从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙也用同样的牌背堆成一摞。</li>
             <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
             <li>结算页会摊开胡家整套牌：金框「胡」是胡牌张，青蓝框「醒」是翻醒命中的牌，并列出折算与每家赔付明细。</li>
           </ul>
@@ -756,8 +776,10 @@ function render(state: GameState, events: { text: string }[]): void {
 
   const hasSeat = (seat: number): boolean => Boolean(state.players[seat]);
 
-  // 某家的门子区：每家一个，固定放在该玩家正上方（手牌正上方 / 其他家头像正上方），带风位徽标。
-  // 我的门子区里额外放「刚摸到的牌」：标「摸」，与已有门子分开；可胡/可扫/可扫穿时亮起对应操作提示
+  // 某家的门子区：门子区在牌桌上、各家自己的正前方（我的在手牌上方、对家的在头像下方、下家的在头像左侧）。
+  // 一组门子竖向堆叠成一摞（与手牌成比组一致）：前面几张只露上端字，凑成这组的那张牌压在最下面完整可见；
+  // 多组门子从左到右排开（先形成的在左，下火组紧随主门子并带「下火」角标）。
+  // 我的门子区里额外放「刚摸到的牌」：标「摸」，放在门子右侧；可胡/可扫/可扫穿时亮起对应操作提示
   const meldZoneHTML = (seat: number): string => {
     const p = state.players[seat];
     if (!p) return '';
@@ -776,24 +798,18 @@ function render(state: GameState, events: { text: string }[]): void {
         ${opsHTML}
       </div>`;
     }
-    // 门子堆叠成一摞：普通门子最新形成的放在最上面（完整可见、层级最高），旧门子依次向下压叠；
-    // 下火的门子（吃牌后被迫一并亮出的同牌面组合）固定放在整摞的最下面（D-024）
-    const melds = p.melds;
-    const normalMelds = melds.filter((m) => !m.xiahuo).reverse();
-    const xiahuoMelds = melds.filter((m) => m.xiahuo).reverse();
-    const orderedMelds = [...normalMelds, ...xiahuoMelds];
-    const chips = orderedMelds.map((m, i) => {
+    const chips = p.melds.map((m) => {
       const label = MELD_LABELS[m.type] ?? '比';
       // 与手牌同一套标准字牌（同尺寸、同样式），PC 大屏不简化
-      const cards = sortHand(m.cards).map((c) => cardHTML(c)).join('');
+      const cards = meldStackCards(m).map((c) => cardHTML(c)).join('');
       const tag = m.xiahuo ? '下火 · ' : '';
-      return `<div class="meld ${m.xiahuo ? 'xiahuo' : ''}" style="z-index:${100 - i}" title="${windOf(state, p.seat)}家 · ${tag}${label}">${cards}${m.xiahuo ? '<span class="xiahuo-tag">下火</span>' : ''}</div>`;
+      return `<div class="meld ${m.xiahuo ? 'xiahuo' : ''}" title="${windOf(state, p.seat)}家 · ${tag}${label}">${cards}${m.xiahuo ? '<span class="xiahuo-tag">下火</span>' : ''}</div>`;
     }).join('');
     const isEmpty = !p.melds.length && !showDrawn;
     return `<div class="meld-zone seat-${view.rel(p.seat)} ${isEmpty ? 'empty' : ''} ${showDrawn ? 'has-drawn' : ''}" title="${windOf(state, p.seat)}家门子区">
       <span class="wind-tag">${windOf(state, p.seat)}</span>
-      ${drawnHTML}
       <div class="meld-chips">${chips || (showDrawn ? '' : '<span class="zone-empty">门子</span>')}</div>
+      ${drawnHTML}
     </div>`;
   };
 
@@ -987,18 +1003,20 @@ function render(state: GameState, events: { text: string }[]): void {
       <div class="table">
         <div class="table-mid">
           ${view.top >= 0 ? discardSlotHTML(view.top) : ''}
-          ${view.top >= 0 && hasSeat(view.top) ? `<div class="seat seat-top">${meldZoneHTML(view.top)}${opponentHTML(view.top)}</div>` : ''}
+          ${view.top >= 0 && hasSeat(view.top) ? `<div class="seat seat-top">${opponentHTML(view.top)}${meldZoneHTML(view.top)}</div>` : ''}
           ${discardSlotHTML(view.right)}
-          ${view.left >= 0 ? `<div class="seat seat-left">${meldZoneHTML(view.left)}${opponentHTML(view.left)}</div>` : ''}
+          ${view.left >= 0 ? `<div class="seat seat-left">${opponentHTML(view.left)}${meldZoneHTML(view.left)}</div>` : ''}
           <div class="center-area">
-            <div class="wall-count"><div class="wall-stack">牌</div><span>牌墙 ${state.wall.length} 张</span></div>
+            ${wallHTML(state.wall.length)}
           </div>
           ${hasSeat(view.right) ? `<div class="seat seat-right">${meldZoneHTML(view.right)}${opponentHTML(view.right)}</div>` : ''}
           ${view.left >= 0 ? discardSlotHTML(view.left) : ''}
-          <div class="my-area ${myTurn ? 'active' : ''}">
+          <div class="my-zone">
             ${meldZoneHTML(me)}
-            <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${drawOps.length ? `<b class="drawn-hint">${drawOps.length === 1 ? `${DRAW_OP_LABEL[drawOps[0].type]} · 点下方「${DRAW_OP_BTN[drawOps[0].type]}」` : `${drawOps.map((o) => DRAW_OP_LABEL[o.type]).join(' / ')} · 点下方对应按钮`}</b>` : ''}</span><span class="oil" title="门子 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
-            <div class="my-hand">${handHTML}</div>
+            <div class="my-area ${myTurn ? 'active' : ''}">
+              <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${drawOps.length ? `<b class="drawn-hint">${drawOps.length === 1 ? `${DRAW_OP_LABEL[drawOps[0].type]} · 点下方「${DRAW_OP_BTN[drawOps[0].type]}」` : `${drawOps.map((o) => DRAW_OP_LABEL[o.type]).join(' / ')} · 点下方对应按钮`}</b>` : ''}</span><span class="oil" title="门子 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
+              <div class="my-hand">${handHTML}</div>
+            </div>
           </div>
           ${discardSlotHTML(me)}
         </div>
