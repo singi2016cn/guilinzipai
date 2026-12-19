@@ -31,11 +31,26 @@ body {
 
 /* 开局配置 */
 .setup {
+  position: relative;
   align-items: center;
   justify-content: center;
   background: radial-gradient(circle at 50% 30%, #16795b, var(--felt-dark));
   padding: 20px;
 }
+/* 开局页右上角「?」：进入规则介绍页 */
+.help-btn {
+  position: absolute; top: 18px; right: 18px; z-index: 5;
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,.72);
+  background: rgba(0,0,0,.26); color: #fff;
+  font-size: 23px; font-weight: 700; line-height: 1; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,.3);
+  transition: background .15s, transform .15s, border-color .15s;
+}
+.help-btn:hover { background: rgba(255,255,255,.2); border-color: #fff; transform: scale(1.06); }
+.help-btn:active { transform: scale(.95); }
+.help-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .setup-card {
   background: var(--panel);
   border-radius: 20px;
@@ -60,6 +75,79 @@ body {
 }
 .btn-primary:active { transform: scale(.98); }
 .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--card-edge); }
+
+/* 规则介绍页：可纵向滚动，白底卡片按小节排布 */
+.screen.rules-screen {
+  display: block; overflow-y: auto; height: 100vh;
+  background: radial-gradient(circle at 50% 20%, #16795b, var(--felt-dark));
+  padding: 26px 16px 40px;
+  user-select: text; -webkit-user-select: text;
+}
+.rules-card {
+  max-width: 760px; margin: 0 auto; background: var(--panel);
+  border-radius: 20px; padding: 24px 34px 34px;
+  box-shadow: 0 20px 50px rgba(0,0,0,.4); color: #2b2b2b;
+}
+.rules-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.rules-back {
+  border: 1px solid var(--card-edge); background: #fff; color: #374151;
+  border-radius: 99px; padding: 6px 14px; font-size: 13px; cursor: pointer; transition: background .15s;
+}
+.rules-back:hover { background: #f3f4f6; }
+.rules-badge {
+  font-size: 12px; color: var(--accent); background: rgba(15,122,88,.1);
+  padding: 3px 10px; border-radius: 99px; font-weight: 600; letter-spacing: 1px;
+}
+.rules-card h1 {
+  text-align: center; font-size: 30px; color: var(--accent);
+  margin-bottom: 6px; letter-spacing: 4px; font-family: "STKaiti", "KaiTi", serif;
+}
+.rules-card .rules-sub { text-align: center; color: var(--muted); font-size: 13px; line-height: 1.8; margin-bottom: 8px; }
+.rule-sec { margin-top: 22px; }
+.rule-sec h2 {
+  display: flex; align-items: center; gap: 8px; font-size: 16px; color: var(--accent);
+  margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px dashed #e2ddcd;
+}
+.rule-sec h2 i {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff;
+  font-style: normal; font-size: 12px; font-weight: 700; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.rule-sec p { font-size: 13.5px; line-height: 1.85; color: #374151; margin-bottom: 6px; }
+.rule-sec ul { margin: 4px 0 6px; padding-left: 18px; }
+.rule-sec li { font-size: 13.5px; line-height: 1.85; color: #374151; margin-bottom: 4px; }
+.rule-sec b { color: #1f2937; }
+.rule-note {
+  background: #f3f8f5; border-left: 3px solid var(--accent);
+  padding: 10px 12px; border-radius: 0 8px 8px 0; font-size: 13px; line-height: 1.8; color: #374151; margin: 8px 0;
+}
+.rule-example {
+  background: #fff8e6; border: 1px dashed #e0b84c; border-radius: 10px;
+  padding: 10px 12px; font-size: 13px; line-height: 1.9; color: #5b4700; margin: 8px 0;
+}
+.rule-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0 6px; }
+.rule-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rule-table th, .rule-table td { border: 1px solid #e5e1d4; padding: 8px 10px; text-align: left; line-height: 1.65; vertical-align: top; }
+.rule-table th { background: #f6f3ea; color: #4b5563; font-weight: 600; white-space: nowrap; }
+.rule-table td b { color: var(--accent); }
+.rule-table th:first-child, .rule-table td:first-child,
+.rule-table th:last-child, .rule-table td:last-child { white-space: nowrap; }
+.rule-table th.num, .rule-table td.num { text-align: center; width: 68px; white-space: nowrap; }
+.rule-table tbody tr:nth-child(even) { background: #fbfaf5; }
+/* 规则页里的牌面小标本（红字红、黑字黑） */
+.r-chip-row { display: flex; align-items: center; gap: 5px; margin: 7px 0; flex-wrap: wrap; }
+.r-chip-row .r-lab { width: 38px; flex: none; color: var(--muted); font-size: 12px; }
+.r-chip {
+  min-width: 29px; height: 33px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #f8f3e8; border: 1px solid var(--card-edge); border-radius: 5px;
+  font-family: "STKaiti", "KaiTi", serif; font-size: 18px; font-weight: 700; color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0,0,0,.12);
+}
+.r-chip.red { color: var(--red); }
+.r-inline-cards { display: inline-flex; gap: 3px; vertical-align: middle; margin: 0 2px; }
+.r-inline-cards .r-chip { min-width: 26px; height: 29px; font-size: 16px; padding: 0 4px; }
+.rules-card .btn-primary { margin-top: 26px; }
 
 /* 牌桌 */
 .table { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -603,4 +691,23 @@ body {
   .result h2 { font-size: 22px; }
   .result .oil-big { font-size: 32px; }
   .win-piles { gap: 8px 9px; }
+}
+
+/* 规则介绍页与「?」按钮的手机适配 */
+@media (max-width: 600px) {
+  .help-btn { top: 12px; right: 12px; width: 36px; height: 36px; font-size: 20px; }
+  .screen.rules-screen { padding: 12px 10px 26px; }
+  .rules-card { padding: 18px 16px 22px; border-radius: 16px; }
+  .rules-card h1 { font-size: 25px; }
+  .rules-card .rules-sub { font-size: 12px; }
+  .rule-sec { margin-top: 18px; }
+  .rule-sec h2 { font-size: 15px; }
+  .rule-sec p, .rule-sec li { font-size: 13px; line-height: 1.8; }
+  .rule-table { font-size: 12px; }
+  .rule-table th, .rule-table td { padding: 6px 7px; }
+  .rule-table th.num, .rule-table td.num { width: 46px; }
+  .r-chip-row { gap: 4px; }
+  .r-chip { min-width: 23px; height: 29px; font-size: 15px; padding: 0 3px; }
+  .r-chip-row .r-lab { width: 30px; font-size: 11px; }
+  .r-inline-cards .r-chip { min-width: 22px; height: 25px; font-size: 14px; }
 }

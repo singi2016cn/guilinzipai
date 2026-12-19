@@ -124,6 +124,7 @@ function showSetup(): void {
   pendingReveal = false;
   app.innerHTML = `
     <div class="screen setup">
+      <button class="help-btn" id="rules-btn" type="button" aria-label="查看规则介绍" title="规则介绍">?</button>
       <div class="setup-card">
         <h1>跑胡子</h1>
         <div class="sub">又叫扯大二、吃大二 · 单机版 你 vs 电脑<br>3 人局（不足 3 人时由电脑 AI 托管）· 10 油起胡 · 首局/荒庄抽牌定庄，胡牌者连庄</div>
@@ -175,6 +176,153 @@ function showSetup(): void {
     game.onChange(render);
     startRound();
   });
+  document.getElementById('rules-btn')!.addEventListener('click', showRules);
+}
+
+// 规则介绍页：开局页右上角「?」进入，详细说明跑胡子的牌组、牌型油数、动作、翻醒与结算
+function showRules(): void {
+  clearTurnTimer();
+  game = null;
+  pendingReveal = false;
+  const lower = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+  const upper = ['壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖', '拾'];
+  const redLower = new Set(['二', '七', '十']);
+  const redUpper = new Set(['贰', '柒', '拾']);
+  const chipRow = (label: string, chars: string[], reds: Set<string>) =>
+    `<div class="r-chip-row"><span class="r-lab">${label}</span>${chars.map((c) =>
+      `<span class="r-chip ${reds.has(c) ? 'red' : ''}">${c}</span>`).join('')}</div>`;
+  const exampleChips = (chars: string[]) =>
+    `<span class="r-inline-cards">${chars.map((c) =>
+      `<span class="r-chip ${'二七十贰柒拾'.includes(c) ? 'red' : ''}">${c}</span>`).join('')}</span>`;
+
+  app.innerHTML = `
+    <div class="screen rules-screen">
+      <div class="rules-card">
+        <div class="rules-top">
+          <button class="rules-back" id="rules-back" type="button">← 返回开局</button>
+          <span class="rules-badge">规则介绍</span>
+        </div>
+        <h1>跑胡子规则</h1>
+        <div class="rules-sub">跑胡子（桂林字牌，又叫扯大二、吃大二）<br>3 人牌局 · 80 张牌 · 10 油起胡 · 按「子」结算</div>
+
+        <section class="rule-sec">
+          <h2><i>1</i>玩法目标</h2>
+          <p>三人围坐，用摸牌、吃、碰、扫把手中的 80 张字牌组成「比」。谁先让整手牌全部成比、且油数（胡数）达到起胡线，谁就胡牌，按「子」向其他家收取赔付。一局从发牌到结算通常只要几分钟。</p>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>2</i>牌面与牌组</h2>
+          <p>全副牌共 <b>80 张</b>，分小写、大写两套，每张牌面各 4 张：</p>
+          ${chipRow('小写', lower, redLower)}
+          ${chipRow('大写', upper, redUpper)}
+          <ul>
+            <li><b>红色牌</b>：小写 二、七、十 与 大写 贰、柒、拾；其余为黑字。红黑只方便辨认，不额外加分，油数只看大小写与牌型。</li>
+            <li><b>大小写分开算</b>：小写与大写是两套不同的牌，顺子、翻醒都必须同大小写；只有「大小搭」例外（同数字的大写与小写混搭）。</li>
+          </ul>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>3</i>定庄、发牌与座次</h2>
+          <ul>
+            <li><b>定庄</b>：首局与荒庄后，从 80 张牌里每人抽一张比大小，最大者坐庄（平局由并列者加抽一轮）；抽完把牌全部放回、重新洗牌再发牌。<b>胡牌者连庄</b>。</li>
+            <li><b>发牌</b>：庄家 21 张，闲家各 20 张。庄家先出牌，之后逆时针轮转；每人摸一张、打一张。</li>
+            <li><b>风位</b>：庄家为<b>东家</b>，按出牌顺序依次是南家、西家（3 人局没有北家）。</li>
+            <li><b>视角以你为准</b>：你永远坐在下方，你的右边是下家、正上方是对家、左边是上家（4 人局）；座位、出牌区与风位都按这个相对关系标注。</li>
+          </ul>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>4</i>牌型（比）与油数</h2>
+          <p>「比」是组成胡牌的基本单位，油数（也叫胡数）按牌型与大小写查表：</p>
+          <div class="rule-table-wrap"><table class="rule-table">
+            <thead><tr><th>牌型</th><th>说明</th><th class="num">大字油数</th><th class="num">小字油数</th></tr></thead>
+            <tbody>
+              <tr><td><b>碰</b></td><td>三张同牌，亮出</td><td class="num">3</td><td class="num">1</td></tr>
+              <tr><td><b>扫 / 坎</b></td><td>三张同牌，盖牌；起手就有的三张称「坎」</td><td class="num">6</td><td class="num">3</td></tr>
+              <tr><td><b>开舵</b></td><td>四张同牌，亮出</td><td class="num">9</td><td class="num">6</td></tr>
+              <tr><td><b>扫穿</b></td><td>四张同牌，盖牌</td><td class="num">12</td><td class="num">9</td></tr>
+              <tr><td><b>一二三</b></td><td>同大小写的一、二、三（壹贰叁）</td><td class="num">6</td><td class="num">3</td></tr>
+              <tr><td><b>二七十</b></td><td>同大小写的二、七、十（贰柒拾）</td><td class="num">6</td><td class="num">3</td></tr>
+              <tr><td>普通顺子</td><td>同大小写三张连续，如 二三四、陆柒捌</td><td class="num">0</td><td class="num">0</td></tr>
+              <tr><td>大小搭</td><td>同数字两张同大小写 + 一张另一大小写（两大一小 / 两小一大）</td><td class="num">0</td><td class="num">0</td></tr>
+              <tr><td>将（一对）</td><td>两张同牌，胡牌时必须恰好留一对</td><td class="num">0</td><td class="num">0</td></tr>
+            </tbody>
+          </table></div>
+          <div class="rule-note">所有「比」的油数相加就是这手牌的<b>底牌油数</b>；大字牌油数高于小字牌，所以做大字牌更容易达到起胡线。普通顺子、大小搭本身不计油，但可以用来凑齐牌型、把手牌全部成比。</div>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>5</i>可以做的动作</h2>
+          <div class="rule-table-wrap"><table class="rule-table">
+            <thead><tr><th>动作</th><th>触发条件</th><th>明 / 盖</th></tr></thead>
+            <tbody>
+              <tr><td><b>吃</b></td><td>上家打出弃牌，下家用手里两张牌接成顺子、一二三、二七十或大小搭（同牌不算吃，碰才算）</td><td>全亮</td></tr>
+              <tr><td><b>碰</b></td><td>别人打出弃牌，自己手里正好有两张同牌</td><td>全亮</td></tr>
+              <tr><td><b>扫 / 坎</b></td><td>自己摸到第三张同牌，三张盖起来作扫（起手自带的三张即坎）</td><td>盖牌</td></tr>
+              <tr><td><b>开舵</b></td><td>已有三张同牌时出现第四张</td><td>全亮</td></tr>
+              <tr><td><b>扫穿</b></td><td>已有扫 / 坎后再摸到第四张同牌；除扫穿本身成胡外不得另胡</td><td>全盖</td></tr>
+              <tr><td><b>胡</b></td><td>手牌全部成比（含一对将），且总油数达到起胡线</td><td>—</td></tr>
+            </tbody>
+          </table></div>
+          <ul>
+            <li><b>响应优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 / 碰 &gt; 吃。</li>
+            <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
+            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌。</li>
+          </ul>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>6</i>怎么算胡</h2>
+          <ul>
+            <li><b>全部成比</b>：手牌必须全部拆成「比」（三张或四张一组），另外<b>恰好留一对同牌作将</b>；手里不能剩散牌。</li>
+            <li><b>起胡线</b>：底牌油数（桌面门子 + 手牌成比的油数）必须 ≥ 起胡油数，最低 <b>10 油</b>，开局可选 10 / 15 / 20。</li>
+            <li><b>有胡必胡</b>：能胡就胡；自摸是在自己摸牌后成胡，点炮是别人打出你需要的牌时成胡。</li>
+            <li><b>当前油</b>：对局中显示的油数 = 已亮 / 已盖门子的油 + 手牌当前能组成的「比」的油，帮你随时判断离起胡还差多少。</li>
+          </ul>
+          <div class="rule-example">例：${exampleChips(['叁', '叁', '叁'])}（大字坎 6 油）+ ${exampleChips(['四', '五', '六'])}（普通顺子 0 油）+ ${exampleChips(['八', '八'])}（将 0 油）→ 底牌 6 油，还没到 10 油起胡线，不能胡。</div>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>7</i>翻醒（胡牌后加子）</h2>
+          <p>默认开启「上下翻醒」，也可以开局选择「不翻醒」。胡牌后从牌墙翻开一张<b>醒牌</b>（醒牌不进手牌），按醒牌给胡家追加油数和子数：</p>
+          <ul>
+            <li><b>分大小写</b>：醒牌是小写就只算小写牌，是大写就只算大写牌；另一套大小写的同数字牌<b>不算</b>。</li>
+            <li><b>上醒 / 下醒</b>：同大小写比醒牌点数大 1 的是<b>上醒</b>，小 1 的是<b>下醒</b>。例：醒牌小写三 → 上醒小四、下醒小二（${exampleChips(['三'])} → ${exampleChips(['四'])} / ${exampleChips(['二'])}，大写四、二不算）；醒牌大写三 → 上醒大写四、下醒大写二。</li>
+            <li><b>越界</b>：醒牌是一时没有下醒，是十时没有上醒。</li>
+            <li><b>命中加子</b>：胡家整套牌（桌面门子 + 手牌）里，每有一张与上醒或下醒同牌面的牌，就 <b>+1 子</b>（等于 +5 胡）。</li>
+            <li><b>凑四续翻</b>：如果上醒或下醒的四张牌全在胡家，就再翻一张醒牌继续算，命中子数累加。</li>
+            <li><b>海底醒牌</b>：牌墙只剩最后一张、被摸走并自摸胡时已无牌可翻，这张<b>最后摸出的胡牌张本身</b>就作为醒牌。</li>
+          </ul>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>8</i>换算成「子」与结算</h2>
+          <ul>
+            <li><b>胡数折子</b>：每 5 胡折 1 子，逢 5 进 1，10 胡起胡对应 1 子，即 <b>子 = ⌊(胡 − 5) ÷ 5⌋</b>：10–14 胡 = 1 子、15–19 胡 = 2 子、20–24 胡 = 3 子……</li>
+            <li><b>翻醒加子</b>：翻醒每命中一张 +1 子，直接加到总子数上；<b>总子数 = 底牌折子 + 翻醒子数</b>。</li>
+            <li><b>自摸（默认「+1 子」）</b>：其余每家各付 <b>总子数 + 1</b> 子。</li>
+            <li><b>自摸翻倍（开局可选）</b>：其余每家各付 <b>总子数 × 2</b> 子。</li>
+            <li><b>点炮</b>：放铳者一人付 <b>总子数 × 2</b> 子，其他家不付。</li>
+            <li><b>荒庄</b>：牌墙摸尽仍无人胡则流局、不结算，下一局重新抽牌定庄。</li>
+          </ul>
+          <div class="rule-example">例：底牌 15 胡 → 折 2 子；翻醒命中 3 张 → +3 子，共 5 子。自摸默认再 +1 子，每家付 <b>6 子</b>；若开局选了自摸翻倍，每家付 <b>10 子</b>；若为点炮，放铳者付 <b>10 子</b>。</div>
+        </section>
+
+        <section class="rule-sec">
+          <h2><i>9</i>界面与操作提示</h2>
+          <ul>
+            <li>手牌按「比」自动分组并标出油数；轮到你出牌时，直接点击想打出的那张手牌即可。吃、碰、胡、扫、扫穿按钮会出现在手牌上方，不想响应点「过」。</li>
+            <li>每家头像上方的区域是<b>门子区</b>，右手边角落是<b>出牌区</b>：牌竖着堆叠、最新一张压在最上面；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。</li>
+            <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
+            <li>结算页会摊开胡家整套牌：金框「胡」是胡牌张，青蓝框「醒」是翻醒命中的牌，并列出折算与每家赔付明细。</li>
+          </ul>
+        </section>
+
+        <button class="btn-primary" id="rules-done" type="button">知道了，去开局</button>
+      </div>
+    </div>`;
+  document.getElementById('rules-back')!.addEventListener('click', showSetup);
+  document.getElementById('rules-done')!.addEventListener('click', showSetup);
 }
 
 // 开始一局：抽牌定庄时先展示结果，确认后再让 AI 行动；胡家连庄则直接开打
