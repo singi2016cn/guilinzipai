@@ -1,0 +1,420 @@
+import type {
+  Action, ApplyResult, Card, DealerDraw, GameConfig, GameState,
+  Meld, PlayerState, SettleResult, WinInfo,
+} from './types';
+import { buildDeck, shuffle, sortHand, sameCard, compareCardValue } from './cards';
+import { chiOptions, identifyMelds, matchingInHand, sumOil, toDuo } from './melds';
+import { applyWake, checkWin, resolveMultiWin } from './winning';
+
+// 起胡门槛下限：跑胡子最少 10 油起胡
+export const MIN_OIL_THRESHOLD = 10;
+
+export const DEFAULT_CONFIG: GameConfig = {
+  playerCount: 3,
+  oilThreshold: MIN_OIL_THRESHOLD,
+  multiWin: false,
+  wakeMode: 'up-down',
+  selfDrawMode: 'plus-one',
+  seed: 1,
+};
+
+function handSize(playerCount: number): number {
+  if (playerCount === 4) return 14;
+  if (playerCount === 2) return 20;
+  return 20; // 默认 3 人
+}
+
+export function nextSeat(seat: number, count: number): number {
+  return (seat + 1) % count;
+}
+
+// 抽牌定庄：每位玩家从牌堆顶抽一张，牌面最大者坐庄；
+// 若最大牌有平局，则并列者各再抽一张，直到分出唯一最大者。
+// 注意：这里只是看牌比大小，抽出的牌随后归还牌堆，不占用本局 80 张牌。
+function drawDealer(deck: Card[], playerCount: number): DealerDraw {
+  let cursor = 0;
+  let contenders = Array.from({ length: playerCount }, (_, seat) => seat);
+  const rounds: DealerDraw['rounds'] = [];
+  let dealer = contenders[0];
+  for (let guard = 0; guard < 10; guard++) {
+    if (cursor + contenders.length > deck.length) break;
+    const round = contenders.map((seat) => ({ seat, card: deck[cursor++] }));
+    rounds.push(round);
+    const best = round.reduce((m, e) => (compareCardValue(e.card, m.card) > 0 ? e : m));
+    const tied = round.filter((e) => compareCardValue(e.card, best.card) === 0);
+    if (tied.length === 1) {
+      dealer = tied[0].seat;
+      break;
+    }
+    // 平局：只让并列者重抽
+    contenders = tied.map((e) => e.seat);
+    dealer = contenders[0];
+  }
+  return { dealer, rounds };
+}
+
+// opts.fixedDealer：指定庄家（开局/荒庄时由抽牌定庄；连庄时直接沿用上局胡家）
+export function createGame(
+  config: Partial<GameConfig> = {},
+  opts: { fixedDealer?: number } = {},
+): GameState {
+  const raw: GameConfig = { ...DEFAULT_CONFIG, ...config };
+  const cfg: GameConfig = {
+    ...raw,
+    // 起胡数最少 10 油，低于下限一律按 10 处理
+    oilThreshold: Math.max(MIN_OIL_THRESHOLD, Math.floor(raw.oilThreshold)),
+  };
+  // 整副 80 张先洗一次：定庄时从这 80 张里抽牌比大小
+  const drawDeck = shuffle(buildDeck(), cfg.seed >>> 0);
+  const dealerDraw = opts.fixedDealer === undefined
+    ? drawDealer(drawDeck.deck, cfg.playerCount)
+    : undefined;
+  const dealer = dealerDraw ? dealerDraw.dealer : opts.fixedDealer!;
+
+  // 抽完定庄后，80 张牌全部放回、重新洗牌，再开始发牌
+  const { deck: shuffled, state: rngState } = shuffle(buildDeck(), drawDeck.state);
+
+  const players: PlayerState[] = [];
+  let cursor = 0;
+  const dealCount = handSize(cfg.playerCount);
+  for (let seat = 0; seat < cfg.playerCount; seat++) {
+    const count = dealCount + (seat === dealer ? 1 : 0); // 庄家多一张（挡底）
+    const hand = shuffled.slice(cursor, cursor + count);
+    cursor += count;
+    players.push({
+      seat,
+      hand: sortHand(hand),
+      melds: [],
+      online: true,
+      isHost: seat === 0,
+      isDealer: seat === dealer,
+    });
+  }
+
+  return {
+    version: 0,
+    phase: 'discard',
+    config: cfg,
+    rngState,
+    players,
+    dealerDraw,
+    wall: shuffled.slice(cursor),
+    discards: [],
+    lastDraw: undefined,
+    currentSeat: dealer,
+    pendingResponses: [],
+    log: [],
+    round: 1,
+  };
+}
+
+// 仅 lobby 阶段可改配置（D-006）
+export function setConfig(state: GameState, patch: Partial<GameConfig>): GameState {
+  if (state.phase !== 'lobby') return state;
+  const next = { ...state.config, ...patch };
+  // 起胡数最少 10 油
+  next.oilThreshold = Math.max(MIN_OIL_THRESHOLD, Math.floor(next.oilThreshold));
+  return { ...state, config: next };
+}
+
+function drawOne(state: GameState): ApplyResult {
+  if (state.wall.length === 0) {
+    return { state: { ...state, phase: 'game-over' }, events: [{ type: 'draw-game', text: '荒牌' }] };
+  }
+  const wall = state.wall.slice();
+  const card = wall.shift()!;
+  const players = state.players.map((p) =>
+    p.seat === state.currentSeat ? { ...p, hand: sortHand([...p.hand, card]) } : p,
+  );
+  return {
+    state: { ...state, players, wall, phase: 'discard', lastDraw: { seat: state.currentSeat, card }, rngState: state.rngState },
+    events: [{ type: 'draw', seat: state.currentSeat, text: '摸牌' }],
+  };
+}
+
+// 手牌里除摸到的牌外，与目标同牌面的张数
+function matchesExcluding(hand: Card[], target: Card, excludeId?: string): Card[] {
+  return hand.filter((c) => sameCard(c, target) && c.id !== excludeId);
+}
+
+export function legalActions(state: GameState, seat: number): Action[] {
+  const player = state.players[seat];
+  if (!player) return [];
+
+  if (state.phase === 'discard') {
+    if (state.currentSeat !== seat) return [];
+    const actions: Action[] = [];
+    if (state.lastDraw?.seat === seat) {
+      const drawn = state.lastDraw.card;
+      // 自摸胡（含摸牌后）
+      if (checkWin(player, state.config).canWin) {
+        actions.push({ type: 'hu', seat, cardId: drawn.id });
+      }
+      // 强制扫穿：手牌里（含摸到的这张）有 4 张同牌
+      const sameAll = player.hand.filter((c) => sameCard(c, drawn));
+      const drawnInHand = sameAll.find((c) => c.id === drawn.id);
+      void drawnInHand;
+      const others = matchesExcluding(player.hand, drawn, drawn.id);
+      if (others.length >= 3) {
+        actions.push({ type: 'saochuan', seat, cardId: drawn.id });
+      } else if (others.length === 2) {
+        // 扫/坎：摸到第三张
+        actions.push({ type: 'kan', seat, cardId: drawn.id });
+      }
+    }
+    for (const card of player.hand) {
+      actions.push({ type: 'discard', seat, cardId: card.id });
+    }
+    return actions;
+  }
+
+  if (state.phase === 'response' && state.lastDiscard) {
+    const target = state.lastDiscard.card;
+    if (state.lastDiscard.seat === seat) return [];
+    const actions: Action[] = [];
+    const sameAll = matchingInHand(player.hand, target); // 手牌中同牌面张数
+    if (sameAll.length >= 2) actions.push({ type: 'peng', seat, cardId: target.id });
+    if (checkWin({ ...player, hand: [...player.hand, target] }, state.config).canWin) {
+      actions.push({ type: 'hu', seat, cardId: target.id });
+    }
+    if (nextSeat(state.lastDiscard.seat, state.config.playerCount) === seat) {
+      for (const m of chiOptions(player.hand, target)) {
+        actions.push({
+          type: 'chi', seat, cardId: target.id,
+          cardIds: m.cards.filter((c) => c.id !== target.id).map((c) => c.id),
+          meldType: m.type,
+        });
+      }
+    }
+    actions.push({ type: 'pass', seat });
+    return actions;
+  }
+
+  return [];
+}
+
+function removeCards(hand: Card[], ids: string[]): Card[] {
+  const set = new Set(ids);
+  return hand.filter((c) => !set.has(c.id));
+}
+
+function commitClaim(state: GameState, action: Action, meld: Meld, target: Card): ApplyResult {
+  const usedIds = [...meld.cards.map((c) => c.id)];
+  const players = state.players.map((p) =>
+    p.seat === action.seat
+      ? { ...p, hand: sortHand(removeCards(p.hand, usedIds)), melds: [...p.melds, meld] }
+      : p,
+  );
+  void target;
+  return {
+    state: {
+      ...state,
+      players,
+      discards: state.discards.filter((d) => d.card.id !== action.cardId),
+      lastDiscard: undefined,
+      phase: 'discard',
+      currentSeat: action.seat,
+      pendingResponses: [],
+    },
+    events: [{ type: action.type, seat: action.seat, text: `座位 ${action.seat} ${action.type}` }],
+  };
+}
+
+function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'discard'): ApplyResult {
+  const player = state.players[winner];
+  // 点炮胡：把点炮牌并入胡家手牌后再判定与计分；自摸时手牌已含摸到的牌
+  const discardCard = state.lastDiscard?.card;
+  const checkPlayer = winType === 'discard' && discardCard
+    ? { ...player, hand: [...player.hand, discardCard] }
+    : player;
+  const check = checkWin(checkPlayer, state.config);
+  // 翻醒：从牌墙剩余牌中翻一张（不改变手牌）；
+  // 若牌墙已空（最后一张牌被摸走即自摸胡，无牌可翻），醒牌就是最后一张摸出来的牌
+  const wall = state.wall.slice();
+  const lastDrawn = winType === 'self-draw' ? state.lastDraw?.card : undefined;
+  const wakeCard = wall.shift() ?? lastDrawn;
+  const wake = wakeCard
+    ? applyWake(checkPlayer, wakeCard, wall, state.config)
+    : { wakeCards: [], wakeOil: 0, wall, wakeRounds: [] };
+  const totalOil = check.oil + wake.wakeOil;
+  // 结算按「子」（桂林口径，即官方所称的舵）：胡数先折子（每 5 胡 = 1 子，逢 5 进 1，10 胡起胡对应 1 子）；
+  // 翻醒每张 +1 子（+5 胡）；自摸默认 +1 子、可开局配置为自摸翻倍（每家按总子数 ×2 付）；点炮由放铳者按双倍赔付
+  const baseDuo = toDuo(check.oil);
+  const wakeDuo = wake.wakeOil / 5;
+  const totalDuo = toDuo(totalOil);
+  const selfDrawMode = state.config.selfDrawMode === 'double' ? 'double' : 'plus-one';
+  const isSelfDraw = winType === 'self-draw';
+  const selfDrawDuo = isSelfDraw ? (selfDrawMode === 'double' ? totalDuo : 1) : 0;
+  const settleDuo = isSelfDraw && selfDrawMode === 'double'
+    ? totalDuo * 2
+    : totalDuo + selfDrawDuo;
+  const multiplier = winType === 'discard' ? 2 : 1;
+  const fromSeat = winType === 'discard' ? state.lastDiscard?.seat : undefined;
+
+  const payouts: SettleResult['payouts'] = [];
+  for (const p of state.players) {
+    if (p.seat === winner) continue;
+    if (winType === 'discard' && fromSeat !== undefined && p.seat !== fromSeat) continue;
+    payouts.push({ from: p.seat, to: winner, amount: settleDuo * multiplier });
+  }
+
+  // 胡牌展示：桌上已有门子原样保留，手牌拆解出的门子（含一对将）逐组列出
+  const tableMelds = player.melds.map((m) => ({ ...m, cards: m.cards.slice() }));
+  const winningCard = winType === 'discard' ? discardCard : state.lastDraw?.card;
+  const winInfo: WinInfo = {
+    winner, winType, fromSeat, baseOil: check.oil,
+    wakeOil: wake.wakeOil, totalOil, totalDuo,
+  };
+  const result: SettleResult = {
+    winner, winType, fromSeat, baseOil: check.oil, wakeOil: wake.wakeOil,
+    totalOil, baseDuo, wakeDuo, totalDuo, selfDrawDuo, settleDuo,
+    selfDrawMode,
+    payouts, wakeCards: wake.wakeCards, wakeRounds: wake.wakeRounds,
+    winningCard, tableMelds, handMelds: check.melds,
+  };
+  return {
+    state: {
+      ...state,
+      phase: 'game-over',
+      winInfo,
+      settleResult: result,
+      wall: wake.wall,
+    },
+    events: [{
+      type: 'hu', seat: winner,
+      text: `座位 ${winner} 胡牌：${totalOil} 胡 = ${totalDuo} 子`
+        + (isSelfDraw
+          ? (selfDrawMode === 'double'
+            ? `，自摸翻倍 ×2，每家付 ${settleDuo} 子`
+            : `，自摸 +1 子，每家付 ${settleDuo} 子`)
+          : `，点炮 ×2 = ${settleDuo * 2} 子`),
+    }],
+  };
+}
+
+export function applyAction(state: GameState, action: Action): ApplyResult {
+  const legal = legalActions(state, action.seat);
+  const isLegal = legal.some((a) =>
+    a.type === action.type
+    && a.cardId === action.cardId
+    && (a.cardIds ?? []).slice().sort().join(',') === (action.cardIds ?? []).slice().sort().join(','),
+  );
+  if (!isLegal) return { state, events: [], error: `非法动作: ${action.type}` };
+
+  const next: GameState = { ...state, version: state.version + 1, log: [...state.log, action] };
+
+  switch (action.type) {
+    case 'discard': {
+      const card = state.players[action.seat].hand.find((c) => c.id === action.cardId)!;
+      return {
+        state: {
+          ...next,
+          players: next.players.map((p) =>
+            p.seat === action.seat ? { ...p, hand: removeCards(p.hand, [card.id]) } : p,
+          ),
+          discards: [...next.discards, { seat: action.seat, card }],
+          lastDiscard: { seat: action.seat, card },
+          lastDraw: undefined,
+          phase: 'response',
+        },
+        events: [{ type: 'discard', seat: action.seat, text: '出牌' }],
+      };
+    }
+    case 'hu': {
+      return settleWin(next, action.seat, state.phase === 'discard' ? 'self-draw' : 'discard');
+    }
+    case 'peng':
+    case 'kan':
+    case 'kaiduo':
+    case 'saochuan':
+    case 'chi': {
+      const typeMap: Record<string, Meld['type']> = {
+        peng: 'peng', kan: 'kan', kaiduo: 'kaiduo', saochuan: 'saochuan',
+      };
+      const hand = state.players[action.seat].hand;
+      let meld: Meld;
+      let fromSeat: number | undefined;
+
+      if (state.phase === 'response') {
+        // 响应弃牌：碰/吃，牌来自弃牌堆 + 手牌
+        const target = state.lastDiscard!.card;
+        fromSeat = state.lastDiscard!.seat;
+        if (action.type === 'chi') {
+          const cards = [
+            target,
+            ...(action.cardIds ?? []).map((id) => hand.find((c) => c.id === id)!),
+          ];
+          const opt = identifyMelds(cards).find((m) => m.type === action.meldType)!;
+          meld = { type: opt.type, cards: opt.cards, concealed: false, fromSeat };
+        } else {
+          const count = action.type === 'kaiduo' ? 4 : 3;
+          const same = [target, ...matchesExcluding(hand, target)];
+          meld = {
+            type: typeMap[action.type],
+            cards: same.slice(0, count),
+            concealed: false,
+            fromSeat,
+          };
+        }
+        return commitClaim(next, action, meld, target);
+      }
+
+      // 自摸阶段：扫/坎/扫穿，牌全来自手牌（含刚摸的牌）
+      const target = state.lastDraw?.card ?? hand[hand.length - 1];
+      const count = action.type === 'saochuan' || action.type === 'kaiduo' ? 4 : 3;
+      const same = hand.filter((c) => sameCard(c, target));
+      meld = {
+        type: typeMap[action.type],
+        cards: same.slice(0, count),
+        concealed: action.type === 'kan' || action.type === 'saochuan',
+      };
+      // 自摸成门子后仍需打一张牌，回到 discard 阶段（不换人）
+      const usedIds = new Set(meld.cards.map((c) => c.id));
+      const players = next.players.map((p) =>
+        p.seat === action.seat
+          ? { ...p, hand: sortHand(hand.filter((c) => !usedIds.has(c.id))), melds: [...p.melds, meld] }
+          : p,
+      );
+      return {
+        state: {
+          ...next,
+          players,
+          phase: 'discard',
+          lastDraw: undefined,
+          currentSeat: action.seat,
+        },
+        events: [{ type: action.type, seat: action.seat, text: `座位 ${action.seat} ${action.type}` }],
+      };
+    }
+    case 'pass': {
+      // 轮到出牌者的下家摸牌（简化：单人 pass 即视为无人响应）
+      const drawer = nextSeat(state.lastDiscard!.seat, state.config.playerCount);
+      return drawOne({ ...next, currentSeat: drawer, phase: 'draw', lastDiscard: undefined });
+    }
+    case 'draw': {
+      return drawOne(next);
+    }
+    default:
+      return { state, events: [], error: `未知动作: ${action.type}` };
+  }
+}
+
+export function stateHash(state: GameState): string {
+  const parts = [
+    state.version, state.phase, state.currentSeat, state.rngState,
+    state.wall.map((c) => c.id).join('|'),
+    state.players.map((p) =>
+      `${p.seat}:${p.hand.map((c) => c.id).join(',')}:${p.melds.map((m) => m.type + m.cards.map((c) => c.id).join('')).join(';')}`,
+    ).join('|'),
+    state.discards.map((d) => d.card.id).join('|'),
+  ];
+  let h = 2166136261;
+  const s = parts.join('#');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16);
+}
+
+export { sumOil, resolveMultiWin };
