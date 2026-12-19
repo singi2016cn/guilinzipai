@@ -262,6 +262,16 @@ body {
 .meld-chips .meld { padding: 2px 2px 4px; background: rgba(255,255,255,.1); border-radius: 6px; gap: 1px; }
 /* 门子区堆叠：最新一组（DOM 首位、层级最高）在最上面完整显示，旧门子向下依次错开露边 */
 .meld-chips .meld + .meld { margin-top: -58px; }
+/* 下火的门子（吃牌后一并亮出的同牌面组合）：排在门子堆叠最下面，暖色描边 + 角标区分 */
+.meld.xiahuo { background: rgba(224,123,57,.22); box-shadow: inset 0 0 0 1px rgba(240,160,90,.7); }
+.meld.xiahuo .card { border-color: #e09a5e; }
+.xiahuo-tag {
+  position: absolute; right: -2px; bottom: -3px; z-index: 5;
+  font-family: sans-serif; font-size: 8px; font-weight: 700; line-height: 1;
+  padding: 2px 4px; border-radius: 5px; white-space: nowrap;
+  background: #e07b39; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45);
+  pointer-events: none;
+}
 .zone-empty { font-size: 11px; color: rgba(255,255,255,.42); padding: 1px 2px; }
 .meld-zone .zone-empty { letter-spacing: 1px; }
 /* 我刚摸到的牌：单独放在门子区、标「摸」，不并进手牌；可胡/可扫/可扫穿时带操作提示 */
@@ -455,7 +465,7 @@ body {
 .my-info .my-turn { color: var(--gold); font-weight: 700; margin-left: 6px; }
 .my-info .drawn-hint { color: var(--gold); font-weight: 700; margin-left: 6px; }
 .my-melds { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-bottom: 8px; min-height: 4px; }
-.meld { display: flex; gap: 1px; padding: 3px; background: rgba(255,255,255,.1); border-radius: 5px; }
+.meld { position: relative; display: flex; gap: 1px; padding: 3px; background: rgba(255,255,255,.1); border-radius: 5px; }
 
 .my-hand {
   display: flex;
@@ -732,6 +742,7 @@ body {
   .meld-chips .meld { gap: 2px; padding: 1px 1px 2px; }
   .meld .card { width: 17px; height: 22px; font-size: 13px; padding: 0; justify-content: center; border-radius: 4px; }
   .meld-chips .meld + .meld { margin-top: -13px; }
+  .xiahuo-tag { font-size: 7px; padding: 1px 3px; right: -1px; bottom: -2px; }
   /* 刚摸到的牌：保持与手牌一致的单字方框大小，方便点击，不被门子区小牌压小 */
   .meld-zone.has-drawn { padding-top: 10px; align-items: flex-start; }
   .drawn-slot { gap: 3px; }

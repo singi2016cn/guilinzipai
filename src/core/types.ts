@@ -28,6 +28,7 @@ export interface Meld {
   cards: Card[];
   concealed: boolean;   // 扫/坎/扫穿为 true
   fromSeat?: number;    // 吃/碰来源
+  xiahuo?: boolean;     // 下火：吃牌后手中同牌面的牌还能成顺子/大小搭，被迫一并亮出的门子
 }
 
 export interface PlayerState {

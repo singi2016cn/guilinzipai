@@ -153,3 +153,83 @@ export function chiOptions(hand: Card[], target: Card): MeldOption[] {
 export function matchingInHand(hand: Card[], target: Card): Card[] {
   return hand.filter((c) => sameCard(c, target));
 }
+
+// 可吃的牌型：顺子 / 一二三 / 二七十 / 大小搭（同牌三张是碰/扫，不算吃牌型）
+const XIAHUO_TYPES: ReadonlySet<MeldType> = new Set<MeldType>([
+  'sequence', 'one-two-three', 'two-seven-ten', 'big-small-pair',
+]);
+
+// 下火（下比）：吃进 target 后，若手中还有同牌面的牌能组成吃的牌型（顺子、一二三、二七十、大小搭），
+// 必须把这些组合一并亮到门子区。target 仅用于比较牌面（大小写 + 点数），不要求是同一张牌。
+// 同一张牌可能落在多个组合里：优先多下火，其次优先油数更高的组合，结果按牌 id 稳定排序。
+export function findXiaohuoMelds(hand: Card[], target: Card): MeldOption[] {
+  const faceCards = hand.filter((c) => sameCard(c, target));
+  if (faceCards.length === 0) return [];
+
+  const candidates: MeldOption[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < hand.length; i++) {
+    for (let j = i + 1; j < hand.length; j++) {
+      for (let k = j + 1; k < hand.length; k++) {
+        const trio = [hand[i], hand[j], hand[k]];
+        if (!trio.some((c) => sameCard(c, target))) continue;
+        for (const m of identifyMelds(trio)) {
+          if (!XIAHUO_TYPES.has(m.type)) continue;
+          const key = `${m.type}:${m.cards.map((c) => c.id).sort().join(',')}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          candidates.push({ type: m.type, cards: m.cards.slice(), concealed: false });
+        }
+      }
+    }
+  }
+  if (candidates.length === 0) return [];
+
+  let best: MeldOption[] = [];
+  let bestOil = -1;
+  let bestKey = '';
+  const blocked = new Set<string>();
+  const chosen: MeldOption[] = [];
+
+  const consider = () => {
+    const oil = chosen.reduce((s, m) => s + meldOil({ type: m.type, cards: m.cards, concealed: false }), 0);
+    const key = chosen
+      .map((m) => `${m.type}:${m.cards.map((c) => c.id).sort().join(',')}`)
+      .sort()
+      .join('|');
+    if (
+      chosen.length > best.length
+      || (chosen.length === best.length && (oil > bestOil || (oil === bestOil && key < bestKey)))
+    ) {
+      best = chosen.slice();
+      bestOil = oil;
+      bestKey = key;
+    }
+  };
+
+  const search = (faceIdx: number): void => {
+    if (faceIdx >= faceCards.length) { consider(); return; }
+    const f = faceCards[faceIdx];
+    if (blocked.has(f.id)) { search(faceIdx + 1); return; }
+    // 这张同牌面牌不参与下火
+    blocked.add(f.id);
+    search(faceIdx + 1);
+    blocked.delete(f.id);
+    // 让它和另外两张牌组成一组吃的牌型，亮到门子区
+    for (const cand of candidates) {
+      if (!cand.cards.some((c) => c.id === f.id)) continue;
+      if (cand.cards.some((c) => blocked.has(c.id))) continue;
+      for (const c of cand.cards) blocked.add(c.id);
+      chosen.push(cand);
+      search(faceIdx + 1);
+      chosen.pop();
+      for (const c of cand.cards) blocked.delete(c.id);
+    }
+  };
+
+  search(0);
+  return best
+    .slice()
+    .sort((a, b) =>
+      a.cards.map((c) => c.id).sort().join(',').localeCompare(b.cards.map((c) => c.id).sort().join(',')));
+}

@@ -3,7 +3,7 @@ import type {
   Meld, PlayerState, SettleResult, WinInfo,
 } from './types';
 import { buildDeck, shuffle, sortHand, sameCard, compareCardValue } from './cards';
-import { chiOptions, identifyMelds, matchingInHand, sumOil, toDuo } from './melds';
+import { chiOptions, findXiaohuoMelds, identifyMelds, matchingInHand, sumOil, toDuo } from './melds';
 import { applyWake, checkWin, resolveMultiWin } from './winning';
 
 // 起胡门槛下限：跑胡子最少 10 油起胡
@@ -198,14 +198,16 @@ function removeCards(hand: Card[], ids: string[]): Card[] {
   return hand.filter((c) => !set.has(c.id));
 }
 
-function commitClaim(state: GameState, action: Action, meld: Meld, target: Card): ApplyResult {
-  const usedIds = [...meld.cards.map((c) => c.id)];
+function commitClaim(state: GameState, action: Action, meld: Meld, target: Card, extraMelds: Meld[] = []): ApplyResult {
+  const allMelds = [meld, ...extraMelds];
+  const usedIds = allMelds.flatMap((m) => m.cards.map((c) => c.id));
   const players = state.players.map((p) =>
     p.seat === action.seat
-      ? { ...p, hand: sortHand(removeCards(p.hand, usedIds)), melds: [...p.melds, meld] }
+      ? { ...p, hand: sortHand(removeCards(p.hand, usedIds)), melds: [...p.melds, ...allMelds] }
       : p,
   );
   void target;
+  const xiahuoText = extraMelds.length ? ` · 下火 ${extraMelds.length} 组` : '';
   return {
     state: {
       ...state,
@@ -216,7 +218,10 @@ function commitClaim(state: GameState, action: Action, meld: Meld, target: Card)
       currentSeat: action.seat,
       pendingResponses: [],
     },
-    events: [{ type: action.type, seat: action.seat, text: `座位 ${action.seat} ${action.type}` }],
+    events: [{
+      type: action.type, seat: action.seat,
+      text: `座位 ${action.seat} ${action.type === 'chi' ? '吃' : action.type}${xiahuoText}`,
+    }],
   };
 }
 
@@ -334,6 +339,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       const hand = state.players[action.seat].hand;
       let meld: Meld;
       let fromSeat: number | undefined;
+      let xiahuoMelds: Meld[] = [];
 
       if (state.phase === 'response') {
         // 响应弃牌：碰/吃，牌来自弃牌堆 + 手牌
@@ -346,6 +352,15 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           ];
           const opt = identifyMelds(cards).find((m) => m.type === action.meldType)!;
           meld = { type: opt.type, cards: opt.cards, concealed: false, fromSeat };
+          // 下火（下比）：吃进 target 后，手里其余同牌面的牌若还能组成顺子 / 一二三 / 二七十 / 大小搭，
+          // 必须把这些组合一并亮到门子区（不能再留在手里）
+          const rest = removeCards(hand, opt.cards.map((c) => c.id));
+          xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => ({
+            type: m.type,
+            cards: sortHand(m.cards),
+            concealed: false,
+            xiahuo: true,
+          }));
         } else {
           const count = action.type === 'kaiduo' ? 4 : 3;
           const same = [target, ...matchesExcluding(hand, target)];
@@ -356,7 +371,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
             fromSeat,
           };
         }
-        return commitClaim(next, action, meld, target);
+        return commitClaim(next, action, meld, target, xiahuoMelds);
       }
 
       // 自摸阶段：扫/坎/扫穿，牌全来自手牌（含刚摸的牌）

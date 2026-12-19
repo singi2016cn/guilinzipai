@@ -291,6 +291,7 @@ function showRules(): void {
             </tbody>
           </table></div>
           <ul>
+            <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子排在门子堆叠的最下面。</li>
             <li><b>响应优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 / 碰 &gt; 吃。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
             <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌。</li>
@@ -775,14 +776,18 @@ function render(state: GameState, events: { text: string }[]): void {
         ${opsHTML}
       </div>`;
     }
-    // 门子堆叠成一摞：最新形成的门子组放在最上面（完整可见、层级最高），旧门子依次向下压叠
+    // 门子堆叠成一摞：普通门子最新形成的放在最上面（完整可见、层级最高），旧门子依次向下压叠；
+    // 下火的门子（吃牌后被迫一并亮出的同牌面组合）固定放在整摞的最下面（D-024）
     const melds = p.melds;
-    const chips = melds.map((_, i) => {
-      const m = melds[melds.length - 1 - i]; // i=0 为最新一组
+    const normalMelds = melds.filter((m) => !m.xiahuo).reverse();
+    const xiahuoMelds = melds.filter((m) => m.xiahuo).reverse();
+    const orderedMelds = [...normalMelds, ...xiahuoMelds];
+    const chips = orderedMelds.map((m, i) => {
       const label = MELD_LABELS[m.type] ?? '比';
       // 与手牌同一套标准字牌（同尺寸、同样式），PC 大屏不简化
       const cards = sortHand(m.cards).map((c) => cardHTML(c)).join('');
-      return `<div class="meld" style="z-index:${100 - i}" title="${windOf(state, p.seat)}家 · ${label}">${cards}</div>`;
+      const tag = m.xiahuo ? '下火 · ' : '';
+      return `<div class="meld ${m.xiahuo ? 'xiahuo' : ''}" style="z-index:${100 - i}" title="${windOf(state, p.seat)}家 · ${tag}${label}">${cards}${m.xiahuo ? '<span class="xiahuo-tag">下火</span>' : ''}</div>`;
     }).join('');
     const isEmpty = !p.melds.length && !showDrawn;
     return `<div class="meld-zone seat-${view.rel(p.seat)} ${isEmpty ? 'empty' : ''} ${showDrawn ? 'has-drawn' : ''}" title="${windOf(state, p.seat)}家门子区">
@@ -1119,7 +1124,7 @@ function submit(action: Action): void {
 // 胡牌展示：把胡家的整套牌一小组一小组摊出来（桌上已亮门子 + 手牌拆出的门子），
 // 每组标出名称和胡数、胡牌张金框高亮、醒牌命中张青蓝框高亮（与胡牌张区分），方便各家核对
 function winPileHTML(m: Meld, winCard: Card | undefined, wakeHits: Map<string, { up: number; down: number }>): string {
-  const name = MELD_LABELS[m.type] ?? '比';
+  const name = `${MELD_LABELS[m.type] ?? '比'}${m.xiahuo ? ' · 下火' : ''}`;
   let wakeInPile = 0;
   const cards = sortHand(m.cards).map((c) => {
     const isWinTile = !!winCard && c.id === winCard.id;
