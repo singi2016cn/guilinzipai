@@ -1,0 +1,214 @@
+import { describe, it, expect } from 'vitest';
+import type { Card, GameState, Meld } from '../src/core/types';
+import { createGame, applyAction, legalActions } from '../src/core/game';
+import { buildDeck, sortHand } from '../src/core/cards';
+import { LocalGame } from '../src/game/localGame';
+
+const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
+  id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
+  color: [2, 7, 10].includes(r) ? 'red' : 'black',
+} as Card);
+
+// 互不相同的大字散牌：不会与小字弃牌组成吃 / 碰 / 胡
+function loose(variant: 0 | 1 | 2): Card[] {
+  if (variant === 0) return [mk('upper', 1, 1), mk('upper', 1, 2), mk('upper', 3, 1), mk('upper', 3, 2), mk('upper', 4, 1), mk('upper', 4, 2)];
+  if (variant === 1) return [mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 6, 1), mk('upper', 6, 2), mk('upper', 8, 1), mk('upper', 8, 2)];
+  return [mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 10, 1), mk('upper', 10, 2), mk('upper', 3, 3), mk('upper', 3, 4)];
+}
+
+interface CraftOpts {
+  phase?: GameState['phase'];
+  currentSeat?: number;
+  lastDraw?: { seat: number; card: Card };
+  lastDiscard?: { seat: number; card: Card };
+  melds?: Meld[][];
+  discards?: { seat: number; card: Card }[];
+}
+
+function craft(hands: Card[][], opts: CraftOpts = {}): GameState {
+  const base = createGame(
+    { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' },
+    { fixedDealer: 0 },
+  );
+  const used = new Set<string>();
+  hands.forEach((h) => h.forEach((c) => used.add(c.id)));
+  (opts.melds ?? []).forEach((ms) => ms.forEach((m) => m.cards.forEach((c) => used.add(c.id))));
+  (opts.discards ?? []).forEach((d) => used.add(d.card.id));
+  if (opts.lastDraw) used.add(opts.lastDraw.card.id);
+  if (opts.lastDiscard) used.add(opts.lastDiscard.card.id);
+  return {
+    ...base,
+    phase: opts.phase ?? 'discard',
+    currentSeat: opts.currentSeat ?? 0,
+    players: [0, 1, 2].map((seat) => ({
+      seat,
+      hand: sortHand(hands[seat] ?? []),
+      melds: opts.melds?.[seat] ?? [],
+      online: true,
+      isHost: seat === 0,
+      isDealer: seat === 0,
+    })),
+    wall: buildDeck().filter((c) => !used.has(c.id)),
+    discards: opts.discards ?? [],
+    lastDraw: opts.lastDraw,
+    lastDiscard: opts.lastDiscard,
+    dealerDraw: undefined,
+    passedSeats: [],
+    log: [],
+  };
+}
+
+function localWith(state: GameState): LocalGame {
+  const g = new LocalGame(
+    { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' },
+    'normal',
+  );
+  g.state = state;
+  return g;
+}
+
+describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）', () => {
+  it('摸到第三张同牌：只剩「扫」这一个动作，不能打牌（也就不能把牌打出去让别人碰）', () => {
+    const drawn = mk('lower', 5, 3);
+    const state = craft(
+      [[mk('lower', 5, 1), mk('lower', 5, 2), drawn, ...loose(0)], loose(1), loose(2)],
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn } },
+    );
+    const acts = legalActions(state, 0);
+    expect(acts.map((a) => a.type)).toEqual(['kan']);
+    expect(acts.some((a) => a.type === 'discard')).toBe(false);
+
+    const r = applyAction(state, acts[0]);
+    expect(r.error).toBeUndefined();
+    const meld = r.state.players[0].melds[0];
+    expect(meld.type).toBe('kan');
+    expect(meld.concealed).toBe(true);
+    expect(meld.cards).toHaveLength(3);
+    expect(meld.claimedId).toBe(drawn.id);
+    // 扫完仍在自己的出牌阶段：再打一张牌
+    expect(r.state.phase).toBe('discard');
+    expect(r.state.currentSeat).toBe(0);
+  });
+
+  it('摸到第四张同牌（手上四张）：强制「扫穿」，四张全盖', () => {
+    const drawn = mk('lower', 5, 4);
+    const state = craft(
+      [[mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), drawn, ...loose(0)], loose(1), loose(2)],
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn } },
+    );
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['saochuan']);
+    const r = applyAction(state, legalActions(state, 0)[0]);
+    const meld = r.state.players[0].melds[0];
+    expect(meld.type).toBe('saochuan');
+    expect(meld.concealed).toBe(true);
+    expect(meld.cards).toHaveLength(4);
+  });
+
+  it('门子区已有碰（亮）又摸到第四张：强制「开舵」，四张全亮并入原门子', () => {
+    const drawn = mk('lower', 5, 4);
+    const pengCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
+    const peng: Meld = { type: 'peng', cards: pengCards, concealed: false, claimedId: pengCards[2].id };
+    const state = craft(
+      [[drawn, ...loose(0)], loose(1), loose(2)],
+      {
+        phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn },
+        melds: [[peng], [], []],
+      },
+    );
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['kaiduo']);
+    const r = applyAction(state, legalActions(state, 0)[0]);
+    expect(r.error).toBeUndefined();
+    const melds = r.state.players[0].melds;
+    expect(melds).toHaveLength(1); // 原碰门子被并入，不再单独保留
+    expect(melds[0].type).toBe('kaiduo');
+    expect(melds[0].concealed).toBe(false);
+    expect(melds[0].cards).toHaveLength(4);
+    expect(melds[0].cards.some((c) => c.id === drawn.id)).toBe(true);
+  });
+
+  it('门子区已有扫（盖）又摸到第四张：强制「扫穿」，四张全盖', () => {
+    const drawn = mk('lower', 5, 4);
+    const kanCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
+    const kan: Meld = { type: 'kan', cards: kanCards, concealed: true, claimedId: kanCards[2].id };
+    const state = craft(
+      [[drawn, ...loose(0)], loose(1), loose(2)],
+      {
+        phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn },
+        melds: [[kan], [], []],
+      },
+    );
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['saochuan']);
+    const r = applyAction(state, legalActions(state, 0)[0]);
+    const melds = r.state.players[0].melds;
+    expect(melds).toHaveLength(1);
+    expect(melds[0].type).toBe('saochuan');
+    expect(melds[0].concealed).toBe(true);
+    expect(melds[0].cards).toHaveLength(4);
+  });
+
+  it('响应别人弃牌：手牌三张同牌 → 只能开舵，不给碰', () => {
+    const target = mk('lower', 5, 9);
+    const state = craft(
+      [[mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), ...loose(0)], loose(1), loose(2)],
+      {
+        phase: 'response', currentSeat: 2, lastDiscard: { seat: 2, card: target },
+        discards: [{ seat: 2, card: target }],
+      },
+    );
+    const acts = legalActions(state, 0);
+    expect(acts.some((a) => a.type === 'peng')).toBe(false);
+    const kai = acts.find((a) => a.type === 'kaiduo')!;
+    expect(kai).toBeDefined();
+    const r = applyAction(state, kai);
+    expect(r.error).toBeUndefined();
+    const meld = r.state.players[0].melds[0];
+    expect(meld.type).toBe('kaiduo');
+    expect(meld.concealed).toBe(false);
+    expect(meld.cards).toHaveLength(4);
+    expect(meld.cards.some((c) => c.id === target.id)).toBe(true);
+  });
+
+  it('响应别人弃牌：手牌两张同牌 → 只能碰，没有开舵', () => {
+    const target = mk('lower', 5, 9);
+    const state = craft(
+      [[mk('lower', 5, 1), mk('lower', 5, 2), ...loose(0)], loose(1), loose(2)],
+      {
+        phase: 'response', currentSeat: 2, lastDiscard: { seat: 2, card: target },
+        discards: [{ seat: 2, card: target }],
+      },
+    );
+    const acts = legalActions(state, 0);
+    expect(acts.some((a) => a.type === 'peng')).toBe(true);
+    expect(acts.some((a) => a.type === 'kaiduo')).toBe(false);
+  });
+
+  it('开舵优先于碰：同一张弃牌，能开舵的那家先拿（不能碰）', () => {
+    const disc = mk('lower', 5, 8);
+    // 玩家 0 打出小五；座位 1 手牌三张小五（能开舵）；座位 2 手牌两张小五（只能碰）
+    const state = craft(
+      [
+        [disc, ...loose(0)],
+        [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), ...loose(1)],
+        [mk('lower', 5, 4), mk('lower', 5, 5), ...loose(2)],
+      ],
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
+    );
+    const g = localWith(state);
+    g.submit({ type: 'discard', seat: 0, cardId: disc.id });
+    expect(g.state.players[1].melds).toHaveLength(1);
+    expect(g.state.players[1].melds[0].type).toBe('kaiduo');
+    expect(g.state.players[2].melds).toHaveLength(0);
+  });
+
+  it('强制扫时不会给玩家留下「打出去让别人碰」的选择', () => {
+    const drawn = mk('lower', 5, 3);
+    const state = craft(
+      [[mk('lower', 5, 1), mk('lower', 5, 2), drawn, ...loose(0)], loose(1), loose(2)],
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn } },
+    );
+    const g = localWith(state);
+    const acts = g.humanActions();
+    expect(acts.every((a) => a.type === 'kan')).toBe(true);
+    expect(acts.some((a) => a.type === 'discard')).toBe(false);
+  });
+});

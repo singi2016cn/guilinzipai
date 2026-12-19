@@ -304,20 +304,20 @@ function showRules(): void {
             <tbody>
               <tr><td><b>吃</b></td><td>上家打出弃牌，下家用手里两张牌接成顺子、一二三、二七十或大小搭（同牌不算吃，碰才算）</td><td>全亮</td></tr>
               <tr><td><b>碰</b></td><td>别人打出弃牌，自己手里正好有两张同牌</td><td>全亮</td></tr>
-              <tr><td><b>扫 / 坎</b></td><td>自己摸到第三张同牌，三张盖起来作扫（起手自带的三张即坎）</td><td>盖牌</td></tr>
-              <tr><td><b>开舵</b></td><td>已有三张同牌时出现第四张</td><td>全亮</td></tr>
-              <tr><td><b>扫穿</b></td><td>已有扫 / 坎后再摸到第四张同牌；除扫穿本身成胡外不得另胡</td><td>全盖</td></tr>
+              <tr><td><b>扫 / 坎</b></td><td>自己摸到第三张同牌，三张盖起来作扫（起手自带的三张即坎）；<b>强制</b>——能扫一定扫</td><td>盖牌</td></tr>
+              <tr><td><b>开舵</b></td><td>已有三张同牌时出现第四张（自己摸到，或别人打出第四张而你手里已有三张）；<b>强制</b>——能开舵一定开舵，此时不能碰</td><td>全亮</td></tr>
+              <tr><td><b>扫穿</b></td><td>已有扫 / 坎后再摸到第四张同牌（四张全盖）；<b>强制</b>；除扫穿本身成胡外不得另胡</td><td>全盖</td></tr>
               <tr><td><b>胡</b></td><td>手牌全部成比（含一对将），且总油数达到起胡线</td><td>—</td></tr>
             </tbody>
           </table></div>
           <ul>
             <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子排在门子堆叠的最下面。</li>
-            <li><b>响应优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 / 碰 &gt; 吃。</li>
-            <li><b>碰优先于吃</b>：同一张弃牌如果别家要碰（或胡），先给要碰 / 胡 的家；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
+            <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 &gt; 碰 &gt; 吃。扫、扫穿、开舵都是<b>强制动作</b>——能扫一定扫、能开舵一定开舵，此时不能打牌（也就不能把牌打出去让别人碰）、不能碰。</li>
+            <li><b>开舵优先于碰</b>：同一张弃牌，能开舵（手里已有三张同牌）就一定开舵，不能碰；能胡先胡；然后才是碰；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
             <li><b>过牌只代表自己不要</b>：你点了「过」，其他家仍然可以继续碰 / 吃 / 胡，等所有能响应的家都表过态才结束。</li>
             <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到门子区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
-            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌。</li>
+            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌——但摸到的牌<b>能扫 / 扫穿 / 开舵时就必须做那个门子</b>，不能打牌。</li>
           </ul>
         </section>
 
@@ -734,8 +734,9 @@ function render(state: GameState, events: { text: string }[]): void {
   const canHu = humanActions.some((a) => a.type === 'hu');
   const canPeng = humanActions.some((a) => a.type === 'peng');
   const canChi = humanActions.some((a) => a.type === 'chi');
-  const canKan = humanActions.some((a) => a.type === 'kan' || a.type === 'saochuan');
-  const mustRespond = state.phase === 'response' && (canHu || canPeng || canChi);
+  // 强制门子（摸牌后的扫 / 扫穿 / 开舵，或响应别人弃牌的开舵）：内核只给这一个选项
+  const meldAction = humanActions.find((a) => a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo');
+  const mustRespond = state.phase === 'response' && (canHu || canPeng || canChi || meldAction?.type === 'kaiduo');
   // 当前是否真正轮到玩家做决策（响应阶段仅剩"过"时不算，自动过牌）
   const myTurn = !pendingReveal && (state.phase === 'response'
     ? mustRespond
@@ -763,6 +764,17 @@ function render(state: GameState, events: { text: string }[]): void {
     : [];
   const DRAW_OP_LABEL: Record<string, string> = { hu: '可胡', kan: '可扫', saochuan: '可扫穿', kaiduo: '可开舵' };
   const DRAW_OP_BTN: Record<string, string> = { hu: '胡', kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
+  // 强制门子（扫 / 扫穿 / 开舵）：能做就必须做，不能打牌、不能碰
+  const MELD_BTN: Record<string, string> = { kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
+  const forcedMeld = meldAction && !canHu && state.phase === 'discard' ? meldAction : null;
+  // 强制门子的提示：能做就必须做（不能打牌、不能碰）
+  const drawHintText = drawOps.length
+    ? (forcedMeld
+        ? `必须${MELD_BTN[forcedMeld.type]}（不能打牌） · 点下方「${MELD_BTN[forcedMeld.type]}」`
+        : drawOps.length === 1
+          ? `${DRAW_OP_LABEL[drawOps[0].type]} · 点下方「${DRAW_OP_BTN[drawOps[0].type]}」`
+          : `${drawOps.map((o) => DRAW_OP_LABEL[o.type]).join(' / ')} · 点下方对应按钮`)
+    : '';
 
   // 对手块：只显示头像、家名与暗牌背（门子和出牌各自放到该玩家自己的区域）
   const opponentHTML = (seat: number): string => {
@@ -865,7 +877,7 @@ function render(state: GameState, events: { text: string }[]): void {
   };
 
   // 动作条显示条件：响应阶段有可做的动作，或自己出牌阶段可胡/可扫（普通出牌直接点手牌）
-  const showActionBar = !pendingReveal && (mustRespond || (isMyTurn && (canHu || canKan)));
+  const showActionBar = !pendingReveal && (mustRespond || (isMyTurn && (canHu || !!meldAction)));
   const chiActions = humanActions.filter((a) => a.type === 'chi');
 
   // 可碰/吃/扫/扫穿时，把手牌里会用到的那几张标出来：
@@ -932,9 +944,10 @@ function render(state: GameState, events: { text: string }[]): void {
   if (showActionBar) {
     actionHTML = '<div class="actions">';
     if (canHu) actionHTML += `<button class="hu" data-act="hu">胡</button>`;
-    if (canKan) {
-      const t = humanActions.find((a) => a.type === 'saochuan')?.type ?? 'kan';
-      actionHTML += `<button data-act="${t}" data-hi="${t}">${t === 'saochuan' ? '扫穿' : '扫'}</button>`;
+    // 强制门子：摸牌后的扫 / 扫穿 / 开舵，或响应时强制开舵（此时不提供碰）
+    if (meldAction) {
+      const t = meldAction.type;
+      actionHTML += `<button data-act="${t}" data-hi="${t}">${MELD_BTN[t] ?? '门子'}</button>`;
     }
     if (canPeng) actionHTML += `<button data-act="peng" data-hi="peng">碰</button>`;
     if (canChi) {
@@ -1031,7 +1044,7 @@ function render(state: GameState, events: { text: string }[]): void {
           <div class="my-zone">
             ${meldZoneHTML(me)}
             <div class="my-area ${myTurn ? 'active' : ''}">
-              <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${drawOps.length ? `<b class="drawn-hint">${drawOps.length === 1 ? `${DRAW_OP_LABEL[drawOps[0].type]} · 点下方「${DRAW_OP_BTN[drawOps[0].type]}」` : `${drawOps.map((o) => DRAW_OP_LABEL[o.type]).join(' / ')} · 点下方对应按钮`}</b>` : ''}</span><span class="oil" title="门子 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
+              <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${drawHintText ? `<b class="drawn-hint">${drawHintText}</b>` : ''}</span><span class="oil" title="门子 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
               <div class="my-hand">${handHTML}</div>
             </div>
           </div>
@@ -1061,6 +1074,15 @@ function render(state: GameState, events: { text: string }[]): void {
       const acts = game.humanActions();
       if (acts.length > 0 && acts.every((a) => a.type === 'pass')) submit(acts[0]);
     }, 300);
+  }
+  // 强制门子：摸牌后能扫 / 扫穿 / 开舵就必须做（不能打牌、不能碰），自动执行（教学流程不自动执行）
+  if (!tutBoard && !pendingReveal && !isResponseTurn && forcedMeld) {
+    window.setTimeout(() => {
+      if (!game || game.state.phase !== 'discard' || game.state.currentSeat !== me) return;
+      const acts = game.humanActions();
+      const f = acts.find((a) => a.type === forcedMeld.type);
+      if (f) submit(f);
+    }, 700);
   }
 }
 

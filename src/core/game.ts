@@ -9,6 +9,11 @@ import { applyWake, checkWin, resolveMultiWin } from './winning';
 // 起胡门槛下限：跑胡子最少 10 油起胡
 export const MIN_OIL_THRESHOLD = 10;
 
+// 动作的中文名（事件提示用）
+const MELD_ACTION_LABEL: Record<string, string> = {
+  chi: '吃', peng: '碰', kan: '扫', kaiduo: '开舵', saochuan: '扫穿',
+};
+
 export const DEFAULT_CONFIG: GameConfig = {
   playerCount: 3,
   oilThreshold: MIN_OIL_THRESHOLD,
@@ -138,6 +143,29 @@ function matchesExcluding(hand: Card[], target: Card, excludeId?: string): Card[
   return hand.filter((c) => sameCard(c, target) && c.id !== excludeId);
 }
 
+// 摸牌后的强制门子（扫 / 扫穿 / 开舵）：
+// - 手牌（含刚摸的）凑够三张同牌 → 扫（盖）；凑够四张 → 扫穿（盖）
+// - 门子区已有同牌面的门子（碰=亮 / 扫=盖）又摸到第四张 → 盖着接成扫穿、亮着接成开舵
+// 强制动作一旦成立就只剩这一个选项：不能打牌（也就不能把这张牌打出去让别人碰），
+// 优先级高于碰 —— 见 D-029
+function forcedMeldAction(state: GameState, seat: number): Action | null {
+  const player = state.players[seat];
+  if (!player) return null;
+  const drawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
+  if (!drawn) return null;
+  const same = player.hand.filter((c) => sameCard(c, drawn));
+  const sameMeld = player.melds.find((m) => m.cards.some((c) => sameCard(c, drawn)));
+  if (sameMeld) {
+    // 门子区已有同牌面的门子：盖的（扫）接成扫穿，亮的（碰）接成开舵
+    return sameMeld.concealed
+      ? { type: 'saochuan', seat, cardId: drawn.id }
+      : { type: 'kaiduo', seat, cardId: drawn.id };
+  }
+  if (same.length >= 4) return { type: 'saochuan', seat, cardId: drawn.id };
+  if (same.length === 3) return { type: 'kan', seat, cardId: drawn.id };
+  return null;
+}
+
 export function legalActions(state: GameState, seat: number): Action[] {
   const player = state.players[seat];
   if (!player) return [];
@@ -147,21 +175,15 @@ export function legalActions(state: GameState, seat: number): Action[] {
     const actions: Action[] = [];
     if (state.lastDraw?.seat === seat) {
       const drawn = state.lastDraw.card;
-      // 自摸胡（含摸牌后）
+      // 自摸胡（含摸牌后）：有胡必胡
       if (checkWin(player, state.config).canWin) {
         actions.push({ type: 'hu', seat, cardId: drawn.id });
       }
-      // 强制扫穿：手牌里（含摸到的这张）有 4 张同牌
-      const sameAll = player.hand.filter((c) => sameCard(c, drawn));
-      const drawnInHand = sameAll.find((c) => c.id === drawn.id);
-      void drawnInHand;
-      const others = matchesExcluding(player.hand, drawn, drawn.id);
-      if (others.length >= 3) {
-        actions.push({ type: 'saochuan', seat, cardId: drawn.id });
-      } else if (others.length === 2) {
-        // 扫/坎：摸到第三张
-        actions.push({ type: 'kan', seat, cardId: drawn.id });
-      }
+      // 强制动作：扫 / 扫穿 / 开舵 —— 能做就必须做，不能打牌
+      const forced = forcedMeldAction(state, seat);
+      if (forced) actions.push(forced);
+      // 有胡或有强制门子时都不给打牌选项（强制门子成立就不能把牌打出去给别人碰）
+      if (actions.length) return actions;
     }
     for (const card of player.hand) {
       actions.push({ type: 'discard', seat, cardId: card.id });
@@ -176,9 +198,15 @@ export function legalActions(state: GameState, seat: number): Action[] {
     if (state.passedSeats?.includes(seat)) return [];
     const actions: Action[] = [];
     const sameAll = matchingInHand(player.hand, target); // 手牌中同牌面张数
-    if (sameAll.length >= 2) actions.push({ type: 'peng', seat, cardId: target.id });
+    // 有胡必胡
     if (checkWin({ ...player, hand: [...player.hand, target] }, state.config).canWin) {
       actions.push({ type: 'hu', seat, cardId: target.id });
+    }
+    // 开舵优先于碰：手牌有三张同牌 → 强制开舵（四张同牌亮出），此时不提供碰
+    if (sameAll.length >= 3) {
+      actions.push({ type: 'kaiduo', seat, cardId: target.id });
+    } else if (sameAll.length >= 2) {
+      actions.push({ type: 'peng', seat, cardId: target.id });
     }
     if (nextSeat(state.lastDiscard.seat, state.config.playerCount) === seat) {
       for (const m of chiOptions(player.hand, target)) {
@@ -224,7 +252,7 @@ function commitClaim(state: GameState, action: Action, meld: Meld, target: Card,
     },
     events: [{
       type: action.type, seat: action.seat,
-      text: `座位 ${action.seat} ${action.type === 'chi' ? '吃' : action.type}${xiahuoText}`,
+      text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}`,
     }],
   };
 }
@@ -408,21 +436,38 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         return commitClaim(next, action, meld, target, xiahuoMelds);
       }
 
-      // 自摸阶段：扫/坎/扫穿，牌全来自手牌（含刚摸的牌）
+      // 自摸阶段：扫/坎/扫穿/开舵，牌来自手牌（含刚摸的牌）；
+      // 门子区已有同牌面的门子时，把摸到的这张接上去：盖的（扫）接盖成扫穿，亮的（碰）接亮成开舵
       const target = state.lastDraw?.card ?? hand[hand.length - 1];
       const count = action.type === 'saochuan' || action.type === 'kaiduo' ? 4 : 3;
       const same = hand.filter((c) => sameCard(c, target));
-      meld = {
-        type: typeMap[action.type],
-        cards: same.slice(0, count),
-        concealed: action.type === 'kan' || action.type === 'saochuan',
-        claimedId: target.id,
-      };
+      const sameMeld = state.players[action.seat].melds.find((m) => m.cards.some((c) => sameCard(c, target)));
+      let consumed: Meld | undefined;
+      if (sameMeld) {
+        meld = {
+          type: typeMap[action.type],
+          cards: sortHand([...sameMeld.cards, target]),
+          concealed: sameMeld.concealed,
+          claimedId: target.id,
+        };
+        consumed = sameMeld;
+      } else {
+        meld = {
+          type: typeMap[action.type],
+          cards: same.slice(0, count),
+          concealed: action.type === 'kan' || action.type === 'saochuan',
+          claimedId: target.id,
+        };
+      }
       // 自摸成门子后仍需打一张牌，回到 discard 阶段（不换人）
       const usedIds = new Set(meld.cards.map((c) => c.id));
       const players = next.players.map((p) =>
         p.seat === action.seat
-          ? { ...p, hand: sortHand(hand.filter((c) => !usedIds.has(c.id))), melds: [...p.melds, meld] }
+          ? {
+              ...p,
+              hand: sortHand(hand.filter((c) => !usedIds.has(c.id))),
+              melds: [...p.melds.filter((m) => m !== consumed), meld],
+            }
           : p,
       );
       return {
@@ -434,7 +479,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           currentSeat: action.seat,
           passedSeats: [],
         },
-        events: [{ type: action.type, seat: action.seat, text: `座位 ${action.seat} ${action.type}` }],
+        events: [{ type: action.type, seat: action.seat, text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}` }],
       };
     }
     case 'pass': {

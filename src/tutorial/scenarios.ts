@@ -9,6 +9,7 @@ export type TutorialScenarioId =
   | 'chi-case'
   | 'kan-case'
   | 'saochuan-case'
+  | 'kaiduo-case'
   | 'hu-selfdraw'
   | 'hu-discard';
 
@@ -18,6 +19,7 @@ export const TUTORIAL_SCENARIO_IDS: TutorialScenarioId[] = [
   'chi-case',
   'kan-case',
   'saochuan-case',
+  'kaiduo-case',
   'hu-selfdraw',
   'hu-discard',
 ];
@@ -177,6 +179,22 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
       const hand2 = [f.make('upper', 4), f.make('upper', 4), f.make('lower', 10), f.make('lower', 10)];
       return assemble({
         phase: 'discard', currentSeat: 0, hands: [hand0, hand1, hand2],
+        lastDraw: { seat: 0, card: drawn },
+      });
+    }
+
+    // 第 5 课 C：门子区已有碰（亮）的小五，又摸到第四张 → 开舵（四张全亮）
+    case 'kaiduo-case': {
+      const a = f.make('lower', 5);
+      const b = f.make('lower', 5);
+      const c = f.make('lower', 5);
+      const drawn = f.make('lower', 5);                                  // 第四张小五
+      const hand0: Card[] = [drawn, f.make('lower', 8), f.make('lower', 8), f.make('lower', 9)];
+      const hand1 = [f.make('upper', 2), f.make('upper', 2), f.make('lower', 9), f.make('lower', 9)];
+      const hand2 = [f.make('upper', 4), f.make('upper', 4), f.make('lower', 10), f.make('lower', 10)];
+      return assemble({
+        phase: 'discard', currentSeat: 0, hands: [hand0, hand1, hand2],
+        melds: [[{ type: 'peng', cards: [a, b, c], concealed: false, claimedId: c.id }], [], []],
         lastDraw: { seat: 0, card: drawn },
       });
     }

@@ -36,7 +36,10 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
 
   // 响应阶段
   if (state.phase === 'response') {
-    const forced = legal.filter((a) => a.type === 'peng' || a.type === 'kaiduo' || a.type === 'saochuan');
+    // 开舵（强制）优先于碰
+    const kai = legal.find((a) => a.type === 'kaiduo');
+    if (kai) return kai;
+    const forced = legal.filter((a) => a.type === 'peng');
     if (difficulty === 'easy') {
       // 简单 AI 偶尔吃碰
       if (forced.length && Math.random() < 0.5) return forced[0];
@@ -49,9 +52,9 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
     return legal.find((a) => a.type === 'pass')!;
   }
 
-  // 出牌阶段：强制扫穿/坎
+  // 出牌阶段：强制扫穿 / 开舵 / 坎
   if (state.phase === 'discard') {
-    const forced = legal.find((a) => a.type === 'saochuan' || a.type === 'kan');
+    const forced = legal.find((a) => a.type === 'saochuan' || a.type === 'kaiduo' || a.type === 'kan');
     if (forced) return forced;
     const discards = legal.filter((a) => a.type === 'discard');
     if (!discards.length) return legal[0];
