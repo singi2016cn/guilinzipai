@@ -133,11 +133,11 @@ function relLabel(state: GameState, seat: number, me: number): string {
   return '上家';
 }
 
-function cardHTML(card: Card, cls = '', owner = ''): string {
+function cardHTML(card: Card, cls = '', owner = '', extra = '', inner = ''): string {
   const ownerHTML = owner ? `<span class="owner">${owner}</span>` : '';
   // 真实字牌：上下两端各印一个字，下端字旋转 180°，方便对面玩家认牌
   const label = cardLabel(card);
-  return `<div class="card ${card.color === 'red' ? 'red' : ''} ${cls}" data-card="${card.id}">${ownerHTML}<span class="glyph">${label}</span><span class="glyph glyph-flip">${label}</span></div>`;
+  return `<div class="card ${card.color === 'red' ? 'red' : ''} ${cls}" data-card="${card.id}"${extra}>${ownerHTML}<span class="glyph">${label}</span><span class="glyph glyph-flip">${label}</span>${inner}</div>`;
 }
 
 function showSetup(): void {
@@ -794,6 +794,45 @@ function render(state: GameState, events: { text: string }[]): void {
     </div>`;
   };
 
+  // 动作条显示条件：响应阶段有可做的动作，或自己出牌阶段可胡/可扫（普通出牌直接点手牌）
+  const showActionBar = !pendingReveal && (mustRespond || (isMyTurn && (canHu || canKan)));
+  const chiActions = humanActions.filter((a) => a.type === 'chi');
+
+  // 可碰/吃/扫/扫穿时，把手牌里会用到的那几张标出来：
+  // 同一张牌可能同时参与多种动作（如可吃顺子又可吃一二三），用不同颜色的小标签区分；
+  // 悬停动作按钮时再聚焦高亮该按钮对应的那几张牌
+  const marksByCard = new Map<string, { cls: string; label: string; hi: string[] }[]>();
+  const addMark = (ids: string[], cls: string, label: string, hi: string): void => {
+    for (const id of ids) {
+      const list = marksByCard.get(id) ?? [];
+      const found = list.find((m) => m.cls === cls && m.label === label);
+      if (found) {
+        if (!found.hi.includes(hi)) found.hi.push(hi);
+      } else {
+        list.push({ cls, label, hi: [hi] });
+      }
+      marksByCard.set(id, list);
+    }
+  };
+  if (showActionBar) {
+    const sameFace = (a: Card, b: Card): boolean => a.case === b.case && a.rank === b.rank;
+    const discardCard = state.lastDiscard?.card;
+    const drawnCard = state.lastDraw?.card;
+    for (const a of humanActions) {
+      if (a.type === 'peng' && discardCard) {
+        const ids = myPlayer.hand.filter((c) => sameFace(c, discardCard)).map((c) => c.id);
+        addMark(ids, 'peng', '碰', 'peng');
+      } else if (a.type === 'chi' && a.cardIds) {
+        const idx = chiActions.indexOf(a);
+        addMark(a.cardIds, 'chi', '吃', `chi${idx}`);
+      } else if ((a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') && drawnCard) {
+        const ids = myPlayer.hand.filter((c) => sameFace(c, drawnCard)).map((c) => c.id);
+        const label = a.type === 'saochuan' ? '扫穿' : a.type === 'kaiduo' ? '开舵' : '扫';
+        addMark(ids, a.type, label, a.type);
+      }
+    }
+  }
+
   // 自动按"比"分组：每 3-4 张码成一小堆，散牌单列
   const groups = groupHand(myPlayer.hand);
   const myHandOil = groups.reduce((sum, g) => sum + g.oil, 0);
@@ -802,25 +841,30 @@ function render(state: GameState, events: { text: string }[]): void {
     const cards = g.cards.map((c) => {
       const selectable = canDiscard;
       const selected = selectedCardId === c.id;
-      return cardHTML(c, `${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''}`);
+      const marks = marksByCard.get(c.id) ?? [];
+      const markCls = marks.length ? `act-mark act-${marks[0].cls}` : '';
+      const markAttr = marks.length ? ` data-hi="${marks.flatMap((m) => m.hi).join(' ')}"` : '';
+      const markBadge = marks.length
+        ? `<span class="act-badges">${marks.map((m) => `<span class="act-badge act-${m.cls}">${m.label}</span>`).join('')}</span>`
+        : '';
+      return cardHTML(c, `${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''} ${markCls}`, '', markAttr, markBadge);
     }).join('');
     return `<div class="hand-group ${g.type === 'loose' ? 'loose' : 'formed'}">
       <span class="group-label">${g.label}</span>${cards}</div>`;
   }).join('');
 
   let actionHTML = '';
-  if (!pendingReveal && (mustRespond || (isMyTurn && (canHu || canKan)))) {
+  if (showActionBar) {
     actionHTML = '<div class="actions">';
     if (canHu) actionHTML += `<button class="hu" data-act="hu">胡</button>`;
     if (canKan) {
       const t = humanActions.find((a) => a.type === 'saochuan')?.type ?? 'kan';
-      actionHTML += `<button data-act="${t}">${t === 'saochuan' ? '扫穿' : '扫'}</button>`;
+      actionHTML += `<button data-act="${t}" data-hi="${t}">${t === 'saochuan' ? '扫穿' : '扫'}</button>`;
     }
-    if (canPeng) actionHTML += `<button data-act="peng">碰</button>`;
+    if (canPeng) actionHTML += `<button data-act="peng" data-hi="peng">碰</button>`;
     if (canChi) {
-      const chiActions = humanActions.filter((a) => a.type === 'chi');
       chiActions.forEach((a, i) => {
-        actionHTML += `<button class="secondary" data-chi="${i}">吃·${a.meldType === 'one-two-three' ? '一二三' : a.meldType === 'two-seven-ten' ? '二七十' : '顺子'}</button>`;
+        actionHTML += `<button class="secondary" data-chi="${i}" data-hi="chi${i}">吃·${a.meldType === 'one-two-three' ? '一二三' : a.meldType === 'two-seven-ten' ? '二七十' : '顺子'}</button>`;
       });
     }
     if (mustRespond) actionHTML += `<button class="secondary" data-act="pass">过</button>`;
@@ -963,6 +1007,22 @@ function bindUI(humanActions: Action[]): void {
       const act = humanActions.filter((a) => a.type === 'chi')[idx];
       if (act) submit(act);
     });
+  });
+
+  // 悬停「碰 / 吃… / 扫 / 扫穿」按钮时，聚焦高亮该动作会用到的手牌
+  document.querySelectorAll<HTMLElement>('.actions [data-hi]').forEach((btn) => {
+    const tokens = (btn.dataset.hi ?? '').split(' ').filter(Boolean);
+    const focus = (on: boolean): void => {
+      document.querySelectorAll<HTMLElement>('.my-hand .card[data-hi]').forEach((card) => {
+        const cardTokens = (card.dataset.hi ?? '').split(' ');
+        const hit = on && tokens.some((t) => cardTokens.includes(t));
+        card.classList.toggle('act-focus', hit);
+      });
+      document.querySelector('.my-hand')?.classList.toggle('act-hi-on', on);
+    };
+    btn.addEventListener('mouseenter', () => focus(true));
+    btn.addEventListener('mouseleave', () => focus(false));
+    btn.addEventListener('click', () => focus(false));
   });
 
   document.getElementById('reveal-btn')?.addEventListener('click', dismissReveal);
@@ -1125,4 +1185,3 @@ function renderResult(state: GameState): void {
 }
 
 showSetup();
-

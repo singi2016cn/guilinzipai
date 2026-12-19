@@ -375,6 +375,33 @@ body {
 .card.selectable { cursor: pointer; transition: transform .12s, box-shadow .12s; }
 .card.selectable:hover { transform: translateY(-9px); box-shadow: inset 0 0 0 2px rgba(255,255,255,.45), 0 6px 12px rgba(0,0,0,.4); z-index: 5; }
 .card.selected { transform: translateY(-13px); box-shadow: 0 0 0 2px var(--gold), 0 6px 12px rgba(0,0,0,.4); z-index: 6; }
+/* 可碰/吃/扫/扫穿时，标记手牌里会被用到的对应牌：彩色描边 + 侧边小标签；
+   同一张牌参与多种动作时叠多个标签；悬停动作按钮时聚焦对应牌 */
+.card.act-mark {
+  --mark: #f5b301; border-color: var(--mark);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.65), 0 0 0 2.5px var(--mark), 0 0 12px var(--mark), 0 2px 5px rgba(0,0,0,.35);
+}
+.card.act-mark.act-peng, .act-badge.act-peng { --mark: #f5b301; }
+.card.act-mark.act-chi, .act-badge.act-chi { --mark: #35c7b8; }
+.card.act-mark.act-kan, .act-badge.act-kan { --mark: #b98cff; }
+.card.act-mark.act-saochuan, .act-badge.act-saochuan { --mark: #ff7a45; }
+.card.act-mark.act-kaiduo, .act-badge.act-kaiduo { --mark: #ff6fb5; }
+.act-badges {
+  position: absolute; left: -12px; top: 3px; z-index: 6;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  pointer-events: none;
+}
+.act-badge {
+  writing-mode: vertical-rl; text-orientation: upright;
+  font-family: sans-serif; font-size: 9px; font-weight: 700; line-height: 1;
+  padding: 3px 2px; border-radius: 5px; white-space: nowrap; letter-spacing: 1px;
+  background: var(--mark, #f5b301); color: #1b1300;
+  box-shadow: 0 1px 4px rgba(0,0,0,.4);
+}
+.card.act-focus {
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.9), 0 0 0 3px var(--mark), 0 0 18px var(--mark), 0 2px 6px rgba(0,0,0,.4);
+  filter: brightness(1.06);
+}
 .card .owner { position: absolute; top: -15px; font-size: 9px; color: rgba(255,255,255,.85); font-family: sans-serif; font-weight: 400; white-space: nowrap; }
 
 
@@ -923,4 +950,27 @@ body {
   .tut-card .rule-table .r-chip { min-width: 20px; height: 25px; font-size: 13px; padding: 0 2px; }
   .tut-card .rule-table .r-inline-cards { gap: 2px; }
   .tut-card .rule-table th.num, .tut-card .rule-table td.num { width: 46px; }
+}
+
+/* 手牌动作标记：手机端小牌改为牌上方横排小标签，避免与相邻牌重叠 */
+@media (max-width: 600px) {
+  .my-hand { padding-top: 18px; }
+  .act-badges {
+    left: 50%; top: -11px; transform: translateX(-50%);
+    flex-direction: row; gap: 2px;
+  }
+  .act-badge {
+    writing-mode: horizontal-tb; text-orientation: mixed;
+    padding: 2px 4px; border-radius: 99px; letter-spacing: 0; font-size: 8px;
+  }
+}
+
+/* 悬停某个动作按钮时：其余标记牌淡一点，该动作对应的牌更亮的描边聚焦 */
+.my-hand.act-hi-on .card.act-mark {
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.55), 0 0 0 1.5px var(--mark), 0 2px 5px rgba(0,0,0,.35);
+  filter: saturate(.55) opacity(.82);
+}
+.my-hand.act-hi-on .card.act-mark.act-focus {
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.95), 0 0 0 3px var(--mark), 0 0 20px var(--mark), 0 2px 6px rgba(0,0,0,.4);
+  filter: brightness(1.08) saturate(1.15) opacity(1);
 }
