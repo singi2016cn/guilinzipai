@@ -5,6 +5,14 @@ import { sumOil, meldOil } from './core/melds';
 import { groupHand, MELD_LABELS } from './core/grouping';
 import { chooseAction } from './ai/ai';
 import { LocalGame } from './game/localGame';
+import { applyAction } from './core/game';
+import {
+  TUTORIAL_LESSONS,
+  type BoardStep,
+  type SlideStep,
+  type TutorialStep,
+} from './tutorial/lessons';
+import { createTutorialScenario } from './tutorial/scenarios';
 
 const app = document.getElementById('app')!;
 
@@ -20,6 +28,20 @@ const cfg: GameConfig = {
 let game: LocalGame | null = null;
 let selectedCardId: string | null = null;
 let pendingReveal = false;   // 开局定庄结果尚未确认（暂停推进 AI，等待玩家点"开始出牌"）
+
+// 新手教学运行时：非空时处于教学流程（讲解卡片 / 牌桌实操）
+interface TutorialRuntime {
+  lessonIndex: number;
+  stepIndex: number;
+  quizPicked: number | null;
+  quizSolved: boolean;
+  wrongChoices: number[];
+  boardDone: boolean;
+  hint: string;
+  mistakes: number;
+}
+let tutorial: TutorialRuntime | null = null;
+const TUT_KEY = 'paohuzi_tutorial_progress_v1';
 
 // 出牌倒计时
 const TURN_SECONDS = 20;      // 轮到你出牌：20 秒
@@ -120,6 +142,7 @@ function cardHTML(card: Card, cls = '', owner = ''): string {
 
 function showSetup(): void {
   clearTurnTimer();
+  tutorial = null;
   game = null;
   pendingReveal = false;
   app.innerHTML = `
@@ -151,6 +174,7 @@ function showSetup(): void {
           </div>
         </div>
         <button class="btn-primary" id="start-btn">开 局</button>
+        <button class="tutorial-entry" id="tutorial-btn" type="button"><span>新手教学</span><small>8 课 · 从认牌到出师</small></button>
       </div>
     </div>`;
 
@@ -177,11 +201,13 @@ function showSetup(): void {
     startRound();
   });
   document.getElementById('rules-btn')!.addEventListener('click', showRules);
+  document.getElementById('tutorial-btn')!.addEventListener('click', () => showTutorialHome());
 }
 
 // 规则介绍页：开局页右上角「?」进入，详细说明跑胡子的牌组、牌型油数、动作、翻醒与结算
 function showRules(): void {
   clearTurnTimer();
+  tutorial = null;
   game = null;
   pendingReveal = false;
   const lower = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
@@ -325,6 +351,309 @@ function showRules(): void {
   document.getElementById('rules-done')!.addEventListener('click', showSetup);
 }
 
+// ================= 新手教学 =================
+
+function loadTutProgress(): number {
+  try {
+    const v = Number(localStorage.getItem(TUT_KEY) ?? '0');
+    if (!Number.isFinite(v)) return 0;
+    return Math.min(TUTORIAL_LESSONS.length, Math.max(0, Math.floor(v)));
+  } catch {
+    return 0;
+  }
+}
+
+function saveTutProgress(n: number): void {
+  try {
+    localStorage.setItem(TUT_KEY, String(n));
+  } catch {
+    /* 隐私模式下 localStorage 不可用，忽略即可 */
+  }
+}
+
+function currentTutStep(): TutorialStep | null {
+  if (!tutorial) return null;
+  const lesson = TUTORIAL_LESSONS[tutorial.lessonIndex];
+  return lesson?.steps[tutorial.stepIndex] ?? null;
+}
+
+// 教学首页：8 课列表 + 进度，按顺序解锁，已学完的课可以重学
+function showTutorialHome(notice = ''): void {
+  clearTurnTimer();
+  tutorial = null;
+  game = null;
+  pendingReveal = false;
+  selectedCardId = null;
+  const done = loadTutProgress();
+  const total = TUTORIAL_LESSONS.length;
+  const cur = done >= total ? total - 1 : done;
+
+  const cards = TUTORIAL_LESSONS.map((l, i) => {
+    const completed = i < done;
+    const unlocked = i <= done || completed;
+    const status = completed ? 'done' : i === cur ? 'current' : unlocked ? 'open' : 'locked';
+    const badge = completed
+      ? (i === total - 1 ? '已出师 🎓' : '已学完 ✓')
+      : status === 'current' ? '下一课'
+        : unlocked ? '重学' : '🔒 未解锁';
+    return `<button class="lesson-card ${status}" data-lesson="${i}" type="button" ${unlocked ? '' : 'disabled'}>
+      <span class="li-no">${l.exam ? '🎓' : i + 1}</span>
+      <span class="li-main">
+        <span class="li-title">${l.title}</span>
+        <span class="li-desc">${l.subtitle}</span>
+      </span>
+      <span class="li-state">${badge}</span>
+    </button>`;
+  }).join('');
+
+  const primary = done >= total
+    ? '<button class="btn-primary" id="tut-primary" type="button">复习出师考试</button>'
+    : `<button class="btn-primary" id="tut-primary" type="button">${done === 0 ? '开始第 1 课' : `继续学习 · 第 ${done + 1} 课`}</button>`;
+
+  app.innerHTML = `
+    <div class="screen tut-screen tut-home-screen">
+      <div class="tut-home-card">
+        <div class="tut-topbar">
+          <button class="tut-back" id="tut-home-back" type="button">← 返回开局</button>
+          <span class="tut-pill">新手教学</span>
+        </div>
+        <h1>从认牌到出师</h1>
+        <div class="tut-home-sub">8 课循序渐进，把跑胡子的规则一课一课教会 · ${done >= total ? '已出师 🎓' : `已学完 ${done} / ${total} 课`}</div>
+        ${notice ? `<div class="tut-notice">${notice}</div>` : ''}
+        <div class="tut-progress-track"><i style="width:${Math.round((done / total) * 100)}%"></i></div>
+        <div class="lesson-grid">${cards}</div>
+        ${primary}
+        ${done > 0 ? '<button class="tut-reset" id="tut-reset" type="button">重置学习进度</button>' : ''}
+      </div>
+    </div>`;
+
+  document.getElementById('tut-home-back')!.addEventListener('click', showSetup);
+  document.getElementById('tut-primary')!.addEventListener('click', () => {
+    if (done >= total) startTutorialLesson(total - 1);
+    else startTutorialLesson(Math.min(done, total - 1));
+  });
+  document.querySelectorAll<HTMLButtonElement>('.lesson-card').forEach((btn) => {
+    btn.addEventListener('click', () => startTutorialLesson(Number(btn.dataset.lesson)));
+  });
+  document.getElementById('tut-reset')?.addEventListener('click', () => {
+    saveTutProgress(0);
+    showTutorialHome();
+  });
+}
+
+function startTutorialLesson(index: number, stepIndex = 0): void {
+  if (index < 0 || index >= TUTORIAL_LESSONS.length) return;
+  clearTurnTimer();
+  game = null;
+  pendingReveal = false;
+  selectedCardId = null;
+  tutorial = {
+    lessonIndex: index,
+    stepIndex,
+    quizPicked: null,
+    quizSolved: false,
+    wrongChoices: [],
+    boardDone: false,
+    hint: '',
+    mistakes: 0,
+  };
+  renderTutorialStep();
+}
+
+// 按当前步骤渲染：讲解 / 测验走卡片页，牌桌实操走真实牌桌 + 教练条
+function renderTutorialStep(): void {
+  if (!tutorial) return;
+  clearTurnTimer();
+  selectedCardId = null;
+  tutorial.quizPicked = null;
+  tutorial.quizSolved = false;
+  tutorial.wrongChoices = [];
+  tutorial.boardDone = false;
+  tutorial.hint = '';
+  const step = currentTutStep();
+  if (!step) return;
+  if (step.kind === 'board') {
+    const state = createTutorialScenario(step.scenario);
+    const g = new LocalGame({ ...state.config }, 'normal');
+    g.state = state;
+    g.controllers = ['human', 'ai', 'ai'];
+    g.roundNumber = 1;
+    game = g;
+    render(state, []);
+  } else {
+    game = null;
+    renderTutorialSlide(step);
+  }
+}
+
+function renderTutorialSlide(step: SlideStep): void {
+  if (!tutorial) return;
+  const lesson = TUTORIAL_LESSONS[tutorial.lessonIndex];
+  const total = lesson.steps.length;
+  const idx = tutorial.stepIndex;
+  const dots = lesson.steps.map((_, i) =>
+    `<i class="${i < idx ? 'done' : i === idx ? 'cur' : ''}"></i>`).join('');
+
+  let quizHTML = '';
+  if (step.quiz) {
+    const q = step.quiz;
+    const solved = tutorial.quizSolved;
+    const wrong = tutorial.wrongChoices;
+    const opts = q.options.map((o, i) => {
+      const cls = solved && o.correct ? 'correct' : wrong.includes(i) ? 'wrong' : '';
+      const disabled = solved || wrong.includes(i);
+      return `<button class="tut-opt ${cls}" data-opt="${i}" type="button" ${disabled ? 'disabled' : ''}>
+        <b>${String.fromCharCode(65 + i)}.</b> ${o.label}</button>`;
+    }).join('');
+    let feedback = '';
+    if (solved) feedback = `<div class="tut-feedback ok">✓ ${q.explain}</div>`;
+    else if (wrong.length > 0) feedback = `<div class="tut-feedback bad">${q.wrongHint ?? '不对哦，再想想，可以再选一次。'}</div>`;
+    quizHTML = `<div class="tut-quiz">
+      <div class="tut-question">${q.question}</div>
+      <div class="tut-options">${opts}</div>
+      ${feedback}
+    </div>`;
+  }
+
+  const canNext = !step.quiz || tutorial.quizSolved;
+  const isLast = idx === total - 1;
+  const nextLabel = isLast ? (lesson.exam ? '完成考试' : '完成本课') : '下一步';
+  app.innerHTML = `
+    <div class="screen tut-screen">
+      <div class="tut-wrap">
+        <div class="tut-topbar on-felt">
+          <button class="tut-back" id="tut-exit" type="button">← 退出教学</button>
+          <div class="tut-crumb">${lesson.exam ? '出师考试' : `第 ${tutorial.lessonIndex + 1} 课 · ${lesson.title}`}</div>
+          <div class="tut-stepinfo"><span>${idx + 1} / ${total}</span><div class="tut-dots">${dots}</div></div>
+        </div>
+        <div class="tut-card">
+          <div class="tut-kicker">${lesson.exam ? `出师考试 · 第 ${idx + 1} 题 / 共 ${total} 题` : `第 ${tutorial.lessonIndex + 1} 课 · ${lesson.title}`}</div>
+          <h1>${step.title}</h1>
+          <div class="tut-body">${step.body}</div>
+          ${quizHTML}
+          <div class="tut-actions">
+            ${canNext
+              ? `<button class="btn-primary" id="tut-next" type="button">${nextLabel}</button>`
+              : '<span class="tut-wait">选出正确答案后继续</span>'}
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  document.getElementById('tut-exit')!.addEventListener('click', () => showTutorialHome());
+  document.getElementById('tut-next')?.addEventListener('click', tutorialNext);
+  if (step.quiz && !tutorial.quizSolved) {
+    document.querySelectorAll<HTMLButtonElement>('[data-opt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!tutorial || tutorial.quizSolved) return;
+        const i = Number(btn.dataset.opt);
+        if (tutorial.wrongChoices.includes(i)) return;
+        const opt = step.quiz!.options[i];
+        tutorial.quizPicked = i;
+        if (opt.correct) {
+          tutorial.quizSolved = true;
+        } else {
+          tutorial.wrongChoices.push(i);
+          tutorial.mistakes += 1;
+        }
+        renderTutorialSlide(step);
+      });
+    });
+  }
+}
+
+function tutorialNext(): void {
+  if (!tutorial) return;
+  const lesson = TUTORIAL_LESSONS[tutorial.lessonIndex];
+  if (tutorial.stepIndex < lesson.steps.length - 1) {
+    tutorial.stepIndex += 1;
+    renderTutorialStep();
+    return;
+  }
+  finishTutorialLesson();
+}
+
+function finishTutorialLesson(): void {
+  if (!tutorial) return;
+  const idx = tutorial.lessonIndex;
+  const mistakes = tutorial.mistakes;
+  const prev = loadTutProgress();
+  saveTutProgress(Math.max(prev, idx + 1));
+  if (idx === TUTORIAL_LESSONS.length - 1) {
+    showGraduation(mistakes);
+    return;
+  }
+  const title = TUTORIAL_LESSONS[idx].title;
+  showTutorialHome(idx >= prev
+    ? `第 ${idx + 1} 课「${title}」完成！下一课已解锁。`
+    : `第 ${idx + 1} 课「${title}」复习完成！`);
+}
+
+function showGraduation(mistakes: number): void {
+  clearTurnTimer();
+  tutorial = null;
+  game = null;
+  pendingReveal = false;
+  selectedCardId = null;
+  const skills = ['认牌与红牌', '比与油数', '摸打与视角', '碰 · 吃', '扫 · 开舵 · 扫穿', '自摸 · 点炮', '翻醒 · 分大小写', '按子结算'];
+  app.innerHTML = `
+    <div class="screen tut-screen">
+      <div class="tut-home-card tut-graduate">
+        <div class="grad-cap">🎓</div>
+        <h1>恭喜出师！</h1>
+        <div class="grad-sub">${mistakes === 0 ? '出师考试全部一次答对，太厉害了！' : `出师考试已完成（答错 ${mistakes} 次，都弄懂啦）。`}</div>
+        <div class="grad-skills">${skills.map((s) => `<span>${s}</span>`).join('')}</div>
+        <div class="rule-note" style="text-align:left">现在你已经学会跑胡子的全部基础规则。去实战里试一局吧——记住：<b>全部成比 + 一对将 + 够 10 油</b>就能胡，<b>有胡必胡</b>！</div>
+        <button class="btn-primary" id="grad-play" type="button">去实战开局</button>
+        <button class="btn-primary btn-ghost" id="grad-home" type="button">返回教学首页</button>
+      </div>
+    </div>`;
+  document.getElementById('grad-play')!.addEventListener('click', showSetup);
+  document.getElementById('grad-home')!.addEventListener('click', () => showTutorialHome());
+}
+
+// 教学牌桌实操：只接受当前任务要求的操作，做错给提示不扣分，做对结算出成功卡片
+function tutorialSubmit(action: Action): void {
+  if (!game || !tutorial || tutorial.boardDone) return;
+  const step = currentTutStep();
+  if (!step || step.kind !== 'board') return;
+  const exp = step.expect;
+  const ok = action.type === exp.type && (!exp.cardId || action.cardId === exp.cardId);
+  selectedCardId = null;
+  if (!ok) {
+    tutorial.hint = step.hint;
+    render(game.state, []);
+    return;
+  }
+  tutorial.hint = '';
+  if (action.type === 'hu') {
+    // 胡牌任务保留当前牌面 + 成功卡片讲解，不直接跳到结算页
+    tutorial.boardDone = true;
+    render(game.state, []);
+    return;
+  }
+  const res = applyAction(game.state, action);
+  if (res.error) {
+    tutorial.hint = '这一步现在还不能这样走，再试试。';
+    render(game.state, []);
+    return;
+  }
+  game.state = res.state;
+  tutorial.boardDone = true;
+  render(game.state, []);
+}
+
+function tutorialSuccessHTML(step: BoardStep): string {
+  return `<div class="tut-modal-mask">
+    <div class="tut-modal">
+      <div class="tut-check">✓</div>
+      <h2>${step.successTitle}</h2>
+      <div class="tut-modal-body">${step.successBody}</div>
+      <button class="btn-primary" id="tut-next" type="button">下一步</button>
+    </div>
+  </div>`;
+}
+
 // 开始一局：抽牌定庄时先展示结果，确认后再让 AI 行动；胡家连庄则直接开打
 function startRound(): void {
   if (!game) return;
@@ -354,6 +683,10 @@ function render(state: GameState, events: { text: string }[]): void {
   const myPlayer = state.players[me];
   // 视角以我为准：我在下方，右侧下家、上方对家、左侧上家（4 人局）
   const view = viewLayout(state, me);
+  // 新手教学牌桌步骤：用教学 HUD（退出 / 重来）替换普通 HUD，并加教练任务条
+  const tutRaw = tutorial ? currentTutStep() : null;
+  const tutStep = tutRaw && tutRaw.kind === 'board' ? tutRaw : null;
+  const tutBoard = Boolean(tutorial && tutStep);
 
   // 结算
   if (state.phase === 'game-over' && state.settleResult) {
@@ -526,9 +859,17 @@ function render(state: GameState, events: { text: string }[]): void {
     ? (isResponseTurn ? '轮到你响应' : '轮到你出牌')
     : `${windOf(state, activeSeat)}家${isResponseTurn ? ' 响应中' : ' 出牌中'}`;
 
-  app.innerHTML = `
-    <div class="screen">
-      <div class="hud">
+  const tutLesson = tutorial ? TUTORIAL_LESSONS[tutorial.lessonIndex] : null;
+  const hudHTML = tutBoard && tutorial && tutLesson
+    ? `<div class="hud tut-hud">
+        <button class="tut-exit" id="tut-exit" type="button">← 退出</button>
+        <div class="tut-hud-title">
+          <span>${tutLesson.exam ? '出师考试' : `第 ${tutorial.lessonIndex + 1} 课 · ${tutLesson.title}`}</span>
+          <small>步骤 ${tutorial.stepIndex + 1} / ${tutLesson.steps.length}</small>
+        </div>
+        <button class="tut-redo" id="tut-redo" type="button">重来</button>
+      </div>`
+    : `<div class="hud">
         <span class="pill">第 ${state.round} 局</span>
         <span class="turn-pill ${myTurn ? 'mine' : ''}">
           <i class="turn-dot"></i>
@@ -537,7 +878,18 @@ function render(state: GameState, events: { text: string }[]): void {
         </span>
         <span class="pill">牌墙 ${state.wall.length}</span>
         ${myTurn && !pendingReveal ? '<div class="turn-progress"><i id="turn-bar"></i></div>' : ''}
-      </div>
+      </div>`;
+  const coachHTML = tutBoard && tutStep
+    ? `<div class="tut-coach">
+        <span class="coach-tag">任务</span>
+        <div>${tutStep.coach}${tutorial?.hint ? `<span class="tut-hint">${tutorial.hint}</span>` : ''}</div>
+      </div>`
+    : '';
+
+  app.innerHTML = `
+    <div class="screen">
+      ${hudHTML}
+      ${coachHTML}
       <div class="table">
         <div class="table-mid">
           ${view.top >= 0 ? discardSlotHTML(view.top) : ''}
@@ -556,18 +908,24 @@ function render(state: GameState, events: { text: string }[]): void {
           </div>
           ${discardSlotHTML(me)}
         </div>
-        ${!pendingReveal && last && isMyTurn ? `<div class="toast">${last.text}</div>` : ''}
+        ${!tutBoard && !pendingReveal && last && isMyTurn ? `<div class="toast">${last.text}</div>` : ''}
       </div>
       ${actionHTML}
     </div>
-    ${revealHTML}`;
+    ${revealHTML}
+    ${tutBoard && tutorial?.boardDone && tutStep ? tutorialSuccessHTML(tutStep) : ''}`;
 
-  bindUI(humanActions);
-  if (myTurn) {
+  if (!tutBoard || !tutorial?.boardDone) bindUI(humanActions);
+  if (tutBoard) {
+    document.getElementById('tut-exit')?.addEventListener('click', () => showTutorialHome());
+    document.getElementById('tut-redo')?.addEventListener('click', () => renderTutorialStep());
+    if (tutorial?.boardDone) document.getElementById('tut-next')?.addEventListener('click', tutorialNext);
+  }
+  if (myTurn && !tutBoard) {
     startTurnTimer(isResponseTurn ? RESPONSE_SECONDS : TURN_SECONDS);
   }
-  // 响应阶段玩家只有"过"可选时自动过牌，避免卡住
-  if (!pendingReveal && isResponseTurn && humanActions.length > 0
+  // 响应阶段玩家只有"过"可选时自动过牌，避免卡住（教学流程不自动过）
+  if (!tutBoard && !pendingReveal && isResponseTurn && humanActions.length > 0
     && humanActions.every((a) => a.type === 'pass')) {
     window.setTimeout(() => {
       if (!game || game.state.phase !== 'response') return;
@@ -611,6 +969,10 @@ function bindUI(humanActions: Action[]): void {
 }
 
 function submit(action: Action): void {
+  if (tutorial) {
+    tutorialSubmit(action);
+    return;
+  }
   if (!game) return;
   selectedCardId = null;
   game.submit(action);

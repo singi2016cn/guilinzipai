@@ -711,3 +711,216 @@ body {
   .r-chip-row .r-lab { width: 30px; font-size: 11px; }
   .r-inline-cards .r-chip { min-width: 22px; height: 25px; font-size: 14px; }
 }
+
+/* ================= 新手教学 ================= */
+/* 开局页「新手教学」入口 */
+.tutorial-entry {
+  width: 100%; margin-top: 10px; padding: 11px 14px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  border: 1.5px solid var(--accent); border-radius: 12px; background: #fff; color: var(--accent);
+  font-size: 15px; font-weight: 600; cursor: pointer; font-family: inherit;
+  transition: background .15s;
+}
+.tutorial-entry small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.tutorial-entry:hover { background: #eff7f3; }
+
+/* 教学全屏容器（首页 / 讲解卡片共用） */
+.screen.tut-screen {
+  display: flex; flex-direction: column; align-items: center; overflow-y: auto; height: 100vh;
+  background: radial-gradient(circle at 50% 15%, #16795b, var(--felt-dark));
+  padding: 26px 16px 40px;
+  user-select: text; -webkit-user-select: text;
+}
+.screen.tut-home-screen { justify-content: flex-start; overflow-y: auto; }
+.tut-wrap { width: 100%; max-width: 780px; margin-top: auto; margin-bottom: auto; }
+.tut-home-card {
+  width: min(780px, 100%); margin: 0 auto; background: var(--panel); border-radius: 20px;
+  padding: 24px 30px 28px; box-shadow: 0 20px 50px rgba(0,0,0,.4);
+}
+.tut-topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.tut-topbar.on-felt { margin-bottom: 14px; color: #fff; }
+.tut-back {
+  border: 1px solid var(--card-edge); background: #fff; color: #374151;
+  border-radius: 99px; padding: 6px 14px; font-size: 13px; cursor: pointer;
+  transition: background .15s; white-space: nowrap; font-family: inherit;
+}
+.tut-back:hover { background: #f3f4f6; }
+.tut-topbar.on-felt .tut-back { background: rgba(0,0,0,.22); color: #fff; border-color: rgba(255,255,255,.5); }
+.tut-topbar.on-felt .tut-back:hover { background: rgba(255,255,255,.16); }
+.tut-pill {
+  font-size: 12px; color: var(--accent); background: rgba(15,122,88,.1);
+  padding: 3px 10px; border-radius: 99px; font-weight: 600; letter-spacing: 1px;
+}
+.tut-home-card h1 {
+  text-align: center; font-size: 30px; color: var(--accent);
+  margin: 4px 0 6px; letter-spacing: 3px; font-family: "STKaiti", "KaiTi", serif;
+}
+.tut-home-sub { text-align: center; color: var(--muted); font-size: 13px; line-height: 1.7; margin-bottom: 14px; }
+.tut-notice {
+  background: #edf7f2; color: #0b5a41; border-left: 3px solid var(--accent);
+  padding: 8px 12px; border-radius: 0 8px 8px 0; font-size: 13px; margin-bottom: 12px; line-height: 1.7;
+}
+.tut-progress-track { height: 7px; background: #e9e5d8; border-radius: 99px; overflow: hidden; margin-bottom: 16px; }
+.tut-progress-track i { display: block; height: 100%; background: linear-gradient(90deg, #0f7a58, #2fae85); border-radius: 99px; transition: width .3s; }
+.lesson-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.lesson-card {
+  position: relative; text-align: left; display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 14px 12px 12px; border-radius: 14px; border: 1.5px solid #e5e1d4;
+  background: #fff; cursor: pointer; font-family: inherit;
+  transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.lesson-card:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 4px 14px rgba(15,122,88,.14); transform: translateY(-1px); }
+.li-no {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  background: rgba(15,122,88,.1); color: var(--accent); font-weight: 700; font-size: 13px;
+  display: flex; align-items: center; justify-content: center;
+}
+.li-main { display: flex; flex-direction: column; min-width: 0; padding-right: 52px; }
+.li-title { font-size: 14px; font-weight: 600; color: #1f2937; }
+.li-desc { font-size: 11.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; }
+.li-state {
+  position: absolute; top: 11px; right: 11px; font-size: 10.5px; padding: 2px 7px;
+  border-radius: 99px; white-space: nowrap; font-weight: 600;
+}
+.lesson-card.done { border-color: #b9dfd0; background: #f4faf7; }
+.lesson-card.done .li-no { background: var(--accent); color: #fff; }
+.lesson-card.done .li-state { background: #e4f4ec; color: #0b5a41; }
+.lesson-card.current { border-color: var(--gold); background: #fffaf0; box-shadow: 0 0 0 2px rgba(232,193,90,.25); }
+.lesson-card.current .li-state { background: var(--gold); color: #4a3a00; }
+.lesson-card.open .li-state { background: #f1efe7; color: #6b7280; }
+.lesson-card.locked { opacity: .55; cursor: not-allowed; background: #faf9f4; }
+.lesson-card.locked .li-state { background: #eeece4; color: #8a8578; font-weight: 400; }
+.tut-reset {
+  display: block; margin: 12px auto 0; background: none; border: none;
+  color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; font-family: inherit;
+}
+
+/* 讲解 / 测验卡片 */
+.tut-card {
+  background: #fff; border-radius: 20px; padding: 26px 34px 28px;
+  box-shadow: 0 20px 50px rgba(0,0,0,.4); color: #2b2b2b;
+}
+.tut-crumb { flex: 1; font-size: 13px; font-weight: 600; color: #fff; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tut-stepinfo { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255,255,255,.85); white-space: nowrap; }
+.tut-dots { display: flex; gap: 4px; }
+.tut-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.3); }
+.tut-dots i.done { background: rgba(255,255,255,.85); }
+.tut-dots i.cur { background: var(--gold); box-shadow: 0 0 0 2px rgba(232,193,90,.35); }
+.tut-kicker { font-size: 12px; color: var(--accent); font-weight: 600; letter-spacing: 1px; margin-bottom: 6px; }
+.tut-card h1 { font-size: 24px; color: #111827; margin-bottom: 10px; text-align: left; letter-spacing: 0; font-family: "STKaiti", "KaiTi", serif; }
+.tut-body p, .tut-body li { font-size: 14px; line-height: 1.85; color: #374151; }
+.tut-body p { margin-bottom: 8px; }
+.tut-body ul { padding-left: 18px; margin: 4px 0 8px; }
+.tut-body li { margin-bottom: 5px; }
+.tut-body b { color: #1f2937; }
+.tut-quiz { margin-top: 18px; padding-top: 14px; border-top: 1px dashed #e2ddcd; }
+.tut-question { font-size: 14px; font-weight: 600; color: #1f2937; line-height: 1.8; margin-bottom: 10px; }
+.tut-options { display: flex; flex-direction: column; gap: 8px; }
+.tut-opt {
+  text-align: left; padding: 11px 14px; border: 1.5px solid #e0dac9; border-radius: 12px;
+  background: #fff; font-size: 13.5px; line-height: 1.6; color: #374151; cursor: pointer;
+  transition: border-color .15s, background .15s; font-family: inherit;
+}
+.tut-opt:hover:not(:disabled) { border-color: var(--accent); background: #f6fbf8; }
+.tut-opt:disabled { cursor: default; }
+.tut-opt b { color: var(--accent); margin-right: 2px; }
+.tut-opt.correct { border-color: #0f7a58; background: #edf7f2; color: #0b5a41; font-weight: 600; }
+.tut-opt.wrong { border-color: #d9534f; background: #fdf1f0; color: #a52a26; opacity: .72; }
+.tut-opt.wrong b { color: #a52a26; }
+.tut-feedback { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.8; }
+.tut-feedback.ok { background: #edf7f2; color: #0b5a41; border-left: 3px solid var(--accent); }
+.tut-feedback.bad { background: #fdf1f0; color: #a52a26; border-left: 3px solid #d9534f; }
+.tut-actions { display: flex; justify-content: flex-end; align-items: center; margin-top: 20px; min-height: 46px; }
+.tut-actions .btn-primary { width: auto; min-width: 140px; margin: 0; padding: 12px 24px; font-size: 16px; }
+.tut-wait { font-size: 12.5px; color: var(--muted); }
+
+/* 教学牌桌：教学 HUD + 教练任务条 + 成功弹窗 */
+.hud.tut-hud { gap: 8px; }
+.tut-exit, .tut-redo {
+  flex: none; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3);
+  color: #fff; border-radius: 99px; padding: 4px 11px; font-size: 12px; cursor: pointer;
+  font-family: inherit; transition: background .15s;
+}
+.tut-exit:hover, .tut-redo:hover { background: rgba(255,255,255,.26); }
+.tut-hud-title {
+  display: flex; flex-direction: column; align-items: center; line-height: 1.35;
+  color: #fff; font-size: 12.5px; font-weight: 600; text-align: center; min-width: 0;
+}
+.tut-hud-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tut-hud-title small { font-weight: 400; font-size: 10.5px; color: rgba(255,255,255,.72); }
+.tut-coach {
+  flex: none; margin: 6px 10px 0; padding: 8px 12px; display: flex; gap: 8px; align-items: flex-start;
+  background: #fffbe9; border: 1px solid #ead38a; border-left: 4px solid var(--gold); border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(0,0,0,.22); color: #4a3a00; font-size: 13px; line-height: 1.65; z-index: 30;
+}
+.coach-tag {
+  flex: none; background: #4a3a00; color: #ffe7a3; border-radius: 6px; font-size: 10px;
+  font-weight: 700; padding: 2px 6px; margin-top: 1px; letter-spacing: .5px;
+}
+.tut-hint { display: block; margin-top: 2px; color: #b3261e; font-weight: 600; }
+.tut-modal-mask {
+  position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,.55);
+  display: flex; align-items: center; justify-content: center; padding: 18px;
+}
+.tut-modal {
+  width: 100%; max-width: 540px; max-height: 86vh; overflow-y: auto;
+  background: #fff; border-radius: 20px; padding: 24px 26px 22px; box-shadow: 0 24px 60px rgba(0,0,0,.45);
+}
+.tut-check {
+  width: 46px; height: 46px; border-radius: 50%; background: var(--accent); color: #fff;
+  font-size: 24px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  margin: 0 auto 10px; box-shadow: 0 0 0 6px rgba(15,122,88,.14);
+}
+.tut-modal h2 { text-align: center; font-size: 22px; color: #111827; margin-bottom: 10px; font-family: "STKaiti", "KaiTi", serif; letter-spacing: 1px; }
+.tut-modal-body { font-size: 13.5px; line-height: 1.85; color: #374151; }
+.tut-modal-body p { margin-bottom: 6px; }
+.tut-modal-body ul { padding-left: 18px; }
+.tut-modal-body li { margin-bottom: 4px; }
+.tut-modal-body b { color: #1f2937; }
+.tut-modal .btn-primary { margin-top: 16px; }
+
+/* 出师大典 */
+.tut-graduate { text-align: center; margin-top: auto; margin-bottom: auto; }
+.grad-cap { font-size: 54px; line-height: 1; margin: 4px 0 8px; }
+.grad-sub { color: var(--muted); font-size: 13.5px; line-height: 1.8; margin-bottom: 14px; }
+.grad-skills { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin: 12px 0 16px; }
+.grad-skills span {
+  font-size: 12px; color: #0b5a41; background: #e9f5ef; border: 1px solid #c4e3d5;
+  padding: 4px 10px; border-radius: 99px;
+}
+.tut-graduate .btn-primary { margin-top: 12px; }
+.tut-graduate .rule-note { border-radius: 0 8px 8px 0; }
+
+@media (max-width: 600px) {
+  .screen.tut-screen { padding: 12px 10px 26px; }
+  .tut-home-card { padding: 18px 16px 22px; border-radius: 16px; }
+  .tut-home-card h1 { font-size: 25px; }
+  .lesson-grid { grid-template-columns: 1fr; gap: 8px; }
+  .lesson-card { padding: 10px 12px 10px 10px; }
+  .tut-card { padding: 18px 16px 22px; border-radius: 16px; }
+  .tut-card h1 { font-size: 21px; }
+  .tut-body p, .tut-body li { font-size: 13px; line-height: 1.8; }
+  .tut-opt { font-size: 13px; padding: 10px 12px; }
+  .tut-crumb { font-size: 12px; }
+  .tut-stepinfo > span { display: none; }
+  .tut-actions .btn-primary { width: 100%; }
+  .tut-coach { margin: 4px 6px 0; padding: 7px 9px; font-size: 12px; }
+  .hud.tut-hud { padding: 6px 8px; }
+  .tut-hud-title { font-size: 11px; }
+  .tut-exit, .tut-redo { padding: 3px 8px; font-size: 11px; }
+  .tut-modal { padding: 20px 16px 18px; }
+  .tut-modal h2 { font-size: 19px; }
+  .tut-modal-body { font-size: 13px; }
+  .tut-modal .btn-primary { padding: 12px; font-size: 15px; }
+  .tutorial-entry { padding: 10px 12px; font-size: 14px; gap: 6px; }
+  .tutorial-entry small { font-size: 11px; }
+  .grad-cap { font-size: 46px; }
+}
+
+/* 教学卡片里的油数表：手机上把牌面标本再缩一点，尽量一屏放下四列 */
+@media (max-width: 600px) {
+  .tut-card .rule-table th, .tut-card .rule-table td { padding: 5px 5px; }
+  .tut-card .rule-table .r-chip { min-width: 20px; height: 25px; font-size: 13px; padding: 0 2px; }
+  .tut-card .rule-table .r-inline-cards { gap: 2px; }
+  .tut-card .rule-table th.num, .tut-card .rule-table td.num { width: 46px; }
+}
