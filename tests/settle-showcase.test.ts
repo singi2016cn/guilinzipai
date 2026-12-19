@@ -196,7 +196,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     state = {
       ...state,
       phase: 'response',
-      players: state.players.map((p) => (p.seat === 0 ? { ...p, hand } : p)),
+      players: state.players.map((p) => (p.seat === 0 ? { ...p, hand, melds: [] } : p)),
       lastDiscard: { seat: 1, card: pao },
       discards: [{ seat: 1, card: pao }],
     };

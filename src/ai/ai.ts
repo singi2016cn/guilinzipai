@@ -36,8 +36,8 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
 
   // 响应阶段
   if (state.phase === 'response') {
-    // 开舵（强制）优先于碰
-    const kai = legal.find((a) => a.type === 'kaiduo');
+    // 开舵 / 扫穿（强制）优先于碰
+    const kai = legal.find((a) => a.type === 'kaiduo' || a.type === 'saochuan');
     if (kai) return kai;
     const forced = legal.filter((a) => a.type === 'peng');
     if (difficulty === 'easy') {

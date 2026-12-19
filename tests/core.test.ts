@@ -231,10 +231,11 @@ describe('翻醒与多家胡', () => {
 describe('游戏流程与配置', () => {
   it('牌数守恒：定庄抽的牌不算在本局内，手牌 + 牌墙仍是完整 80 张', () => {
     const g = createGame({ seed: 7 });
-    const inHands = g.players.reduce((s, p) => s + p.hand.length, 0);
+    // 起手三张同牌会自动成坎（盖）放进门子区，所以牌要连门子一起算
+    const inHands = g.players.reduce((s, p) => s + p.hand.length + p.melds.reduce((n, m) => n + m.cards.length, 0), 0);
     expect(inHands + g.wall.length).toBe(80);
     const deckIds = new Set([
-      ...g.players.flatMap((p) => p.hand.map((c) => c.id)),
+      ...g.players.flatMap((p) => [...p.hand.map((c) => c.id), ...p.melds.flatMap((m) => m.cards.map((c) => c.id))]),
       ...g.wall.map((c) => c.id),
     ]);
     expect(deckIds.size).toBe(80);
@@ -244,7 +245,9 @@ describe('游戏流程与配置', () => {
     }
     const dealer = g.players.find((p) => p.isDealer)!;
     expect(g.players.filter((p) => p.isDealer).length).toBe(1);
-    expect(dealer.hand.length).toBe(g.players.find((p) => !p.isDealer)!.hand.length + 1);
+    // 庄家多一张（挡底）：按手牌 + 门子的总张数比
+    const held = (p: typeof dealer) => p.hand.length + p.melds.reduce((n, m) => n + m.cards.length, 0);
+    expect(held(dealer)).toBe(held(g.players.find((p) => !p.isDealer)!) + 1);
     expect(g.currentSeat).toBe(dealer.seat);
   });
 
@@ -267,8 +270,9 @@ describe('游戏流程与配置', () => {
     expect(g.dealerDraw).toBeUndefined();
     expect(g.players.filter((p) => p.isDealer).map((p) => p.seat)).toEqual([2]);
     expect(g.currentSeat).toBe(2);
-    expect(g.players[2].hand.length).toBe(g.players[0].hand.length + 1);
-    expect(g.players.reduce((s, p) => s + p.hand.length, 0) + g.wall.length).toBe(80);
+    const held = (p: (typeof g.players)[number]) => p.hand.length + p.melds.reduce((n, m) => n + m.cards.length, 0);
+    expect(held(g.players[2])).toBe(held(g.players[0]) + 1);
+    expect(g.players.reduce((s, p) => s + held(p), 0) + g.wall.length).toBe(80);
   });
 
   it('T-15 定庄抽牌：庄家是当轮抽牌最大者，同种子结果确定', () => {
@@ -399,7 +403,8 @@ describe('游戏流程与配置', () => {
     expect(g.state.dealerDraw).toBeUndefined();
     expect(g.state.players.filter((p) => p.isDealer).map((p) => p.seat)).toEqual([2]);
     expect(g.state.currentSeat).toBe(2);
-    expect(g.state.players[2].hand.length).toBe(g.state.players[0].hand.length + 1);
+    const held = (p: (typeof g.state.players)[number]) => p.hand.length + p.melds.reduce((n, m) => n + m.cards.length, 0);
+    expect(held(g.state.players[2])).toBe(held(g.state.players[0]) + 1);
 
     // 再来一局仍是胡家（座位 2）坐庄；若这局换成座位 1 胡，则座位 1 接着坐庄
     g.state = {

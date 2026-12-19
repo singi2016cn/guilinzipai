@@ -205,8 +205,9 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
 
   it('下火的一二三也按门子计油（小字 3 油）', () => {
     const target = mk('lower', 1, 4);
+    // 手里的同牌面小一只有两张（不足三张不锁），可以拿去下火
     const extra = [mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1)];
-    const melds = findXiaohuoMelds([...extra, ...fillers()], target);
+    const melds = findXiaohuoMelds([...extra, mk('lower', 1, 2), mk('upper', 9, 1), mk('upper', 9, 2)], target);
     expect(melds).toHaveLength(1);
     expect(melds[0].type).toBe('one-two-three');
     expect(sumOil([{ type: melds[0].type, cards: melds[0].cards, concealed: false }])).toBe(3);

@@ -3,7 +3,10 @@ import type {
   Meld, PlayerState, SettleResult, WinInfo,
 } from './types';
 import { buildDeck, shuffle, sortHand, sameCard, compareCardValue } from './cards';
-import { chiOptions, findXiaohuoMelds, identifyMelds, matchingInHand, sumOil, toDuo } from './melds';
+import {
+  chiOptions, findXiaohuoMelds, identifyMelds, lockedCardIds, lockedSameGroups,
+  matchingInHand, sumOil, toDuo,
+} from './melds';
 import { applyWake, checkWin, resolveMultiWin } from './winning';
 
 // 起胡门槛下限：跑胡子最少 10 油起胡
@@ -58,6 +61,22 @@ function drawDealer(deck: Card[], playerCount: number): DealerDraw {
   return { dealer, rounds };
 }
 
+// 起手同牌不可拆（D-030）：发牌后手里三张同牌自动成坎（盖），四张同牌自动成扫穿（盖）。
+// 这一组牌从此整组留在门子区：不能拆开打、不能拆成将、不能拿去吃 / 下火。
+function autoFormInitialMelds(cards: Card[]): { hand: Card[]; melds: Meld[] } {
+  const melds: Meld[] = [];
+  const used = new Set<string>();
+  for (const arr of lockedSameGroups(cards).values()) {
+    if (arr.length >= 4) {
+      melds.push({ type: 'saochuan', cards: sortHand(arr.slice(0, 4)), concealed: true });
+    } else if (arr.length === 3) {
+      melds.push({ type: 'kan', cards: sortHand(arr), concealed: true });
+    }
+    for (const c of arr) used.add(c.id);
+  }
+  return { hand: sortHand(cards.filter((c) => !used.has(c.id))), melds };
+}
+
 // opts.fixedDealer：指定庄家（开局/荒庄时由抽牌定庄；连庄时直接沿用上局胡家）
 export function createGame(
   config: Partial<GameConfig> = {},
@@ -84,12 +103,13 @@ export function createGame(
   const dealCount = handSize(cfg.playerCount);
   for (let seat = 0; seat < cfg.playerCount; seat++) {
     const count = dealCount + (seat === dealer ? 1 : 0); // 庄家多一张（挡底）
-    const hand = shuffled.slice(cursor, cursor + count);
+    const dealt = shuffled.slice(cursor, cursor + count);
     cursor += count;
+    const { hand, melds } = autoFormInitialMelds(dealt);
     players.push({
       seat,
-      hand: sortHand(hand),
-      melds: [],
+      hand,
+      melds,
       online: true,
       isHost: seat === 0,
       isDealer: seat === dealer,
@@ -143,26 +163,39 @@ function matchesExcluding(hand: Card[], target: Card, excludeId?: string): Card[
   return hand.filter((c) => sameCard(c, target) && c.id !== excludeId);
 }
 
+// 门子区里「整组同牌面」的门子（碰 / 坎 / 开舵 / 扫穿）：
+// 组内至少 3 张与 target 同牌面、且整组都是这个牌面，才能接上第四张
+// （盖的接盖成扫穿、亮的接亮成开舵）；像「一二三」这种混合门子不能接。
+function sameFaceMeld(melds: Meld[], target: Card): Meld | undefined {
+  return melds.find((m) => {
+    const sameFace = m.cards.filter((c) => sameCard(c, target));
+    return sameFace.length >= 3 && sameFace.length === m.cards.length;
+  });
+}
+
 // 摸牌后的强制门子（扫 / 扫穿 / 开舵）：
-// - 手牌（含刚摸的）凑够三张同牌 → 扫（盖）；凑够四张 → 扫穿（盖）
 // - 门子区已有同牌面的门子（碰=亮 / 扫=盖）又摸到第四张 → 盖着接成扫穿、亮着接成开舵
+// - 手牌（含刚摸的）凑够三张同牌 → 扫（盖）；凑够四张 → 扫穿（盖）
 // 强制动作一旦成立就只剩这一个选项：不能打牌（也就不能把这张牌打出去让别人碰），
-// 优先级高于碰 —— 见 D-029
+// 优先级高于碰 —— 见 D-029；同牌组不可拆开（手上有三张以上同牌就必须整组成门子）—— 见 D-030
 function forcedMeldAction(state: GameState, seat: number): Action | null {
   const player = state.players[seat];
   if (!player) return null;
   const drawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
-  if (!drawn) return null;
-  const same = player.hand.filter((c) => sameCard(c, drawn));
-  const sameMeld = player.melds.find((m) => m.cards.some((c) => sameCard(c, drawn)));
-  if (sameMeld) {
-    // 门子区已有同牌面的门子：盖的（扫）接成扫穿，亮的（碰）接成开舵
-    return sameMeld.concealed
-      ? { type: 'saochuan', seat, cardId: drawn.id }
-      : { type: 'kaiduo', seat, cardId: drawn.id };
+  if (drawn) {
+    const sameMeld = sameFaceMeld(player.melds, drawn);
+    if (sameMeld) {
+      // 门子区已有同牌面的门子：盖的（扫）接成扫穿，亮的（碰）接成开舵
+      return sameMeld.concealed
+        ? { type: 'saochuan', seat, cardId: drawn.id }
+        : { type: 'kaiduo', seat, cardId: drawn.id };
+    }
   }
-  if (same.length >= 4) return { type: 'saochuan', seat, cardId: drawn.id };
-  if (same.length === 3) return { type: 'kan', seat, cardId: drawn.id };
+  // 手里已有三张以上同牌：这一组不能拆开，只能整组成门子（D-030）
+  for (const arr of lockedSameGroups(player.hand).values()) {
+    if (arr.length >= 4) return { type: 'saochuan', seat, cardId: (drawn ?? arr[0]).id };
+    if (arr.length === 3) return { type: 'kan', seat, cardId: (drawn ?? arr[0]).id };
+  }
   return null;
 }
 
@@ -172,20 +205,26 @@ export function legalActions(state: GameState, seat: number): Action[] {
 
   if (state.phase === 'discard') {
     if (state.currentSeat !== seat) return [];
-    const actions: Action[] = [];
-    if (state.lastDraw?.seat === seat) {
-      const drawn = state.lastDraw.card;
-      // 自摸胡（含摸牌后）：有胡必胡
-      if (checkWin(player, state.config).canWin) {
-        actions.push({ type: 'hu', seat, cardId: drawn.id });
-      }
-      // 强制动作：扫 / 扫穿 / 开舵 —— 能做就必须做，不能打牌
-      const forced = forcedMeldAction(state, seat);
-      if (forced) actions.push(forced);
-      // 有胡或有强制门子时都不给打牌选项（强制门子成立就不能把牌打出去给别人碰）
-      if (actions.length) return actions;
+    // 手牌全部成门子（手里一张牌都没有了）：油数够就直接胡；不够则重新摸一张，避免无牌可打
+    if (player.hand.length === 0) {
+      if (checkWin(player, state.config).canWin) return [{ type: 'hu', seat, cardId: '' }];
+      return [{ type: 'draw', seat }];
     }
+    const actions: Action[] = [];
+    const drawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
+    if (drawn && checkWin(player, state.config).canWin) {
+      // 自摸胡（含摸牌后）：有胡必胡
+      actions.push({ type: 'hu', seat, cardId: drawn.id });
+    }
+    // 强制动作：扫 / 扫穿 / 开舵 —— 能做就必须做，不能打牌
+    const forced = forcedMeldAction(state, seat);
+    if (forced) actions.push(forced);
+    // 有胡或有强制门子时都不给打牌选项（强制门子成立就不能把这张牌打出去让别人碰）
+    if (actions.length) return actions;
+    // 打牌：同牌 ≥3 张的组不可拆开（D-030），这一组不能单独打出去
+    const locked = lockedCardIds(player.hand);
     for (const card of player.hand) {
+      if (locked.has(card.id)) continue;
       actions.push({ type: 'discard', seat, cardId: card.id });
     }
     return actions;
@@ -202,8 +241,16 @@ export function legalActions(state: GameState, seat: number): Action[] {
     if (checkWin({ ...player, hand: [...player.hand, target] }, state.config).canWin) {
       actions.push({ type: 'hu', seat, cardId: target.id });
     }
-    // 开舵优先于碰：手牌有三张同牌 → 强制开舵（四张同牌亮出），此时不提供碰
-    if (sameAll.length >= 3) {
+    // 门子区已有同牌面门子时，这张弃牌接上去：盖的（坎 / 扫穿）接盖成扫穿、亮的（碰 / 开舵）接亮成开舵
+    const sameMeld = sameFaceMeld(player.melds, target);
+    if (sameMeld) {
+      actions.push({
+        type: sameMeld.concealed ? 'saochuan' : 'kaiduo',
+        seat,
+        cardId: target.id,
+      });
+    } else if (sameAll.length >= 3) {
+      // 开舵优先于碰：手牌有三张同牌 → 强制开舵（四张同牌亮出），此时不提供碰
       actions.push({ type: 'kaiduo', seat, cardId: target.id });
     } else if (sameAll.length >= 2) {
       actions.push({ type: 'peng', seat, cardId: target.id });
@@ -229,12 +276,26 @@ function removeCards(hand: Card[], ids: string[]): Card[] {
   return hand.filter((c) => !set.has(c.id));
 }
 
-function commitClaim(state: GameState, action: Action, meld: Meld, target: Card, extraMelds: Meld[] = []): ApplyResult {
+function commitClaim(
+  state: GameState,
+  action: Action,
+  meld: Meld,
+  target: Card,
+  extraMelds: Meld[] = [],
+  consumed?: Meld,
+): ApplyResult {
   const allMelds = [meld, ...extraMelds];
   const usedIds = allMelds.flatMap((m) => m.cards.map((c) => c.id));
   const players = state.players.map((p) =>
     p.seat === action.seat
-      ? { ...p, hand: sortHand(removeCards(p.hand, usedIds)), melds: [...p.melds, ...allMelds] }
+      ? {
+        ...p,
+        hand: sortHand(removeCards(p.hand, usedIds)),
+        // consumed：门子区原有的同牌面门子被新门子接替（如坎接第四张成扫穿）
+        melds: consumed
+          ? [...p.melds.filter((m) => m !== consumed), ...allMelds]
+          : [...p.melds, ...allMelds],
+      }
       : p,
   );
   void target;
@@ -396,6 +457,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       let meld: Meld;
       let fromSeat: number | undefined;
       let xiahuoMelds: Meld[] = [];
+      let consumed: Meld | undefined;
 
       if (state.phase === 'response') {
         // 响应弃牌：碰/吃，牌来自弃牌堆 + 手牌
@@ -423,26 +485,41 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
             };
           });
         } else {
-          const count = action.type === 'kaiduo' ? 4 : 3;
-          const same = [target, ...matchesExcluding(hand, target)];
-          meld = {
-            type: typeMap[action.type],
-            cards: same.slice(0, count),
-            concealed: false,
-            fromSeat,
-            claimedId: target.id,
-          };
+          const count = action.type === 'kaiduo' || action.type === 'saochuan' ? 4 : 3;
+          // 门子区已有同牌面门子（坎 / 扫穿 / 碰 / 开舵）：这张弃牌接上去，原门子被新门子接替
+          // （盖的接盖成扫穿、亮的接亮成开舵）
+          const sameMeld = sameFaceMeld(state.players[action.seat].melds, target);
+          if (sameMeld) {
+            meld = {
+              type: typeMap[action.type],
+              cards: sortHand([...sameMeld.cards, target]),
+              concealed: sameMeld.concealed,
+              fromSeat,
+              claimedId: target.id,
+            };
+            consumed = sameMeld;
+          } else {
+            const same = [target, ...matchesExcluding(hand, target)];
+            meld = {
+              type: typeMap[action.type],
+              cards: same.slice(0, count),
+              concealed: action.type === 'kan' || action.type === 'saochuan',
+              fromSeat,
+              claimedId: target.id,
+            };
+          }
         }
-        return commitClaim(next, action, meld, target, xiahuoMelds);
+        return commitClaim(next, action, meld, target, xiahuoMelds, consumed);
       }
 
       // 自摸阶段：扫/坎/扫穿/开舵，牌来自手牌（含刚摸的牌）；
       // 门子区已有同牌面的门子时，把摸到的这张接上去：盖的（扫）接盖成扫穿，亮的（碰）接亮成开舵
-      const target = state.lastDraw?.card ?? hand[hand.length - 1];
+      const target = hand.find((c) => c.id === action.cardId)
+        ?? state.lastDraw?.card
+        ?? hand[hand.length - 1];
       const count = action.type === 'saochuan' || action.type === 'kaiduo' ? 4 : 3;
       const same = hand.filter((c) => sameCard(c, target));
-      const sameMeld = state.players[action.seat].melds.find((m) => m.cards.some((c) => sameCard(c, target)));
-      let consumed: Meld | undefined;
+      const sameMeld = sameFaceMeld(state.players[action.seat].melds, target);
       if (sameMeld) {
         meld = {
           type: typeMap[action.type],

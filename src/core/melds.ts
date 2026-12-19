@@ -127,6 +127,8 @@ export function identifyMelds(cards: Card[]): MeldOption[] {
 export function chiOptions(hand: Card[], target: Card): MeldOption[] {
   const options: MeldOption[] = [];
   const pool = hand.slice();
+  // 同牌 ≥3 张的组不可拆开（D-030）：不能拿其中一张去吃
+  const locked = lockedCardIds(hand);
   const combos: Card[][] = [];
   // 两张手牌 + 目标牌的所有组合
   for (let i = 0; i < pool.length; i++) {
@@ -136,6 +138,7 @@ export function chiOptions(hand: Card[], target: Card): MeldOption[] {
   }
   const seen = new Set<string>();
   for (const combo of combos) {
+    if (combo.some((c) => c.id !== target.id && locked.has(c.id))) continue; // 会拆开同牌组，不能吃
     for (const m of identifyMelds(combo)) {
       if (m.type === 'pair') continue; // 吃必须成 3 张门子
       if (m.type === 'peng' || m.type === 'kan') continue; // 同牌是碰不是吃
@@ -147,6 +150,33 @@ export function chiOptions(hand: Card[], target: Card): MeldOption[] {
     }
   }
   return options;
+}
+
+// 手牌里同牌面 ≥3 张的一组：这一组不能拆开（D-030）——不能单独打出一张、
+// 不能拆成一对（当将）、不能拿去吃 / 下火，只能整组成门子：
+// 三张同牌成坎（盖），四张同牌成扫穿（盖）。
+export function lockedSameGroups(cards: Card[]): Map<string, Card[]> {
+  const map = new Map<string, Card[]>();
+  for (const c of cards) {
+    const key = `${c.case}-${c.rank}`;
+    const arr = map.get(key) ?? [];
+    arr.push(c);
+    map.set(key, arr);
+  }
+  const out = new Map<string, Card[]>();
+  for (const [key, arr] of map) {
+    if (arr.length >= 3) out.set(key, arr);
+  }
+  return out;
+}
+
+// 「不可拆」的同牌组里的所有牌 id
+export function lockedCardIds(cards: Card[]): Set<string> {
+  const ids = new Set<string>();
+  for (const arr of lockedSameGroups(cards).values()) {
+    for (const c of arr) ids.add(c.id);
+  }
+  return ids;
 }
 
 // 手牌中与目标牌同牌面的张数（碰/扫/舵判定用）
@@ -165,6 +195,8 @@ const XIAHUO_TYPES: ReadonlySet<MeldType> = new Set<MeldType>([
 export function findXiaohuoMelds(hand: Card[], target: Card): MeldOption[] {
   const faceCards = hand.filter((c) => sameCard(c, target));
   if (faceCards.length === 0) return [];
+  // 同牌 ≥3 张的组不可拆开（D-030）：不能拿其中一张去下火
+  const locked = lockedCardIds(hand);
 
   const candidates: MeldOption[] = [];
   const seen = new Set<string>();
@@ -172,6 +204,7 @@ export function findXiaohuoMelds(hand: Card[], target: Card): MeldOption[] {
     for (let j = i + 1; j < hand.length; j++) {
       for (let k = j + 1; k < hand.length; k++) {
         const trio = [hand[i], hand[j], hand[k]];
+        if (trio.some((c) => locked.has(c.id))) continue; // 会拆开同牌组，不能下火
         if (!trio.some((c) => sameCard(c, target))) continue;
         for (const m of identifyMelds(trio)) {
           if (!XIAHUO_TYPES.has(m.type)) continue;

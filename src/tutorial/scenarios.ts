@@ -103,9 +103,10 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
   switch (id) {
     // 第 3 课：轮到我出牌，打掉落单的小九
     case 'discard-basics': {
+      // 大字三张 = 起手的坎：三张同牌不可拆开，自动盖成门子（不是手里的散牌）
+      const kan = [f.make('upper', 3), f.make('upper', 3), f.make('upper', 3)];
       const hand0: Card[] = [
         f.make('lower', 1), f.make('lower', 2), f.make('lower', 3),       // 小一二三
-        f.make('upper', 3), f.make('upper', 3), f.make('upper', 3),       // 大字坎
         f.make('lower', 8), f.make('lower', 8),                           // 一对将
         f.make('lower', 4), f.make('lower', 5), f.make('lower', 6),       // 小顺子
       ];
@@ -115,6 +116,7 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
       const hand2 = [f.make('upper', 1), f.make('upper', 1), f.make('lower', 7), f.make('lower', 7)];
       return assemble({
         phase: 'discard', currentSeat: 0, hands: [hand0, hand1, hand2],
+        melds: [[{ type: 'kan', cards: kan, concealed: true }], [], []],
         lastDraw: { seat: 0, card: loose }, dealer: 0,
       });
     }
@@ -204,8 +206,8 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
       const a = f.make('lower', 5);
       const b = f.make('lower', 5);
       const drawn = f.make('lower', 5);
+      const kan = [f.make('upper', 3), f.make('upper', 3), f.make('upper', 3)];
       const hand0: Card[] = [
-        f.make('upper', 3), f.make('upper', 3), f.make('upper', 3),
         f.make('lower', 1), f.make('lower', 2), f.make('lower', 3),
         a, b, drawn,
         f.make('lower', 8), f.make('lower', 8),
@@ -214,6 +216,7 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
       const hand2 = [f.make('upper', 6), f.make('upper', 6), f.make('lower', 10), f.make('lower', 10)];
       return assemble({
         phase: 'discard', currentSeat: 0, hands: [hand0, hand1, hand2],
+        melds: [[{ type: 'kan', cards: kan, concealed: true }], [], []],
         lastDraw: { seat: 0, card: drawn },
       });
     }
@@ -221,8 +224,8 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
     // 第 6 课 B：上家打出小五，正好补成胡牌 → 胡（点炮）
     case 'hu-discard': {
       const target = f.make('lower', 5);
+      const kan = [f.make('upper', 3), f.make('upper', 3), f.make('upper', 3)];
       const hand0: Card[] = [
-        f.make('upper', 3), f.make('upper', 3), f.make('upper', 3),
         f.make('lower', 1), f.make('lower', 2), f.make('lower', 3),
         f.make('lower', 5), f.make('lower', 5),
         f.make('lower', 8), f.make('lower', 8),
@@ -231,6 +234,7 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
       const hand2 = [f.make('upper', 4), f.make('upper', 4), f.make('lower', 7), f.make('lower', 7)];
       return assemble({
         phase: 'response', currentSeat: 2, hands: [hand0, hand1, hand2],
+        melds: [[{ type: 'kan', cards: kan, concealed: true }], [], []],
         lastDiscard: { seat: 2, card: target },
         discards: [{ seat: 2, card: target }],
       });

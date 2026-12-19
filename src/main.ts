@@ -304,9 +304,9 @@ function showRules(): void {
             <tbody>
               <tr><td><b>吃</b></td><td>上家打出弃牌，下家用手里两张牌接成顺子、一二三、二七十或大小搭（同牌不算吃，碰才算）</td><td>全亮</td></tr>
               <tr><td><b>碰</b></td><td>别人打出弃牌，自己手里正好有两张同牌</td><td>全亮</td></tr>
-              <tr><td><b>扫 / 坎</b></td><td>自己摸到第三张同牌，三张盖起来作扫（起手自带的三张即坎）；<b>强制</b>——能扫一定扫</td><td>盖牌</td></tr>
-              <tr><td><b>开舵</b></td><td>已有三张同牌时出现第四张（自己摸到，或别人打出第四张而你手里已有三张）；<b>强制</b>——能开舵一定开舵，此时不能碰</td><td>全亮</td></tr>
-              <tr><td><b>扫穿</b></td><td>已有扫 / 坎后再摸到第四张同牌（四张全盖）；<b>强制</b>；除扫穿本身成胡外不得另胡</td><td>全盖</td></tr>
+              <tr><td><b>扫 / 坎</b></td><td>自己摸到第三张同牌，三张盖起来作扫；<b>起手自带的三张同牌自动成坎</b>（盖在门子区）；<b>强制</b>——能扫一定扫</td><td>盖牌</td></tr>
+              <tr><td><b>开舵</b></td><td>已有三张同牌（亮着的碰）时出现第四张（自己摸到，或别人打出第四张）；<b>强制</b>——能开舵一定开舵，此时不能碰</td><td>全亮</td></tr>
+              <tr><td><b>扫穿</b></td><td>已有扫 / 坎（盖）后出现第四张同牌——自己摸到，或别人打出第四张接上去（四张全盖）；<b>强制</b>；除扫穿本身成胡外不得另胡</td><td>全盖</td></tr>
               <tr><td><b>胡</b></td><td>手牌全部成比（含一对将），且总油数达到起胡线</td><td>—</td></tr>
             </tbody>
           </table></div>
@@ -314,6 +314,7 @@ function showRules(): void {
             <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子排在门子堆叠的最下面。</li>
             <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 &gt; 碰 &gt; 吃。扫、扫穿、开舵都是<b>强制动作</b>——能扫一定扫、能开舵一定开舵，此时不能打牌（也就不能把牌打出去让别人碰）、不能碰。</li>
             <li><b>开舵优先于碰</b>：同一张弃牌，能开舵（手里已有三张同牌）就一定开舵，不能碰；能胡先胡；然后才是碰；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
+            <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进门子区，不能拆开打、不能拆成对、也不能拿去吃或下火；四张一样的更不能拆——只能整组成扫穿（盖）。</li>
             <li><b>过牌只代表自己不要</b>：你点了「过」，其他家仍然可以继续碰 / 吃 / 胡，等所有能响应的家都表过态才结束。</li>
             <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到门子区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
@@ -734,9 +735,10 @@ function render(state: GameState, events: { text: string }[]): void {
   const canHu = humanActions.some((a) => a.type === 'hu');
   const canPeng = humanActions.some((a) => a.type === 'peng');
   const canChi = humanActions.some((a) => a.type === 'chi');
-  // 强制门子（摸牌后的扫 / 扫穿 / 开舵，或响应别人弃牌的开舵）：内核只给这一个选项
+  // 强制门子（摸牌后的扫 / 扫穿 / 开舵，或响应别人弃牌的开舵 / 扫穿）：内核只给这一个选项
   const meldAction = humanActions.find((a) => a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo');
-  const mustRespond = state.phase === 'response' && (canHu || canPeng || canChi || meldAction?.type === 'kaiduo');
+  const mustRespond = state.phase === 'response'
+    && (canHu || canPeng || canChi || meldAction?.type === 'kaiduo' || meldAction?.type === 'saochuan');
   // 当前是否真正轮到玩家做决策（响应阶段仅剩"过"时不算，自动过牌）
   const myTurn = !pendingReveal && (state.phase === 'response'
     ? mustRespond
@@ -1083,6 +1085,14 @@ function render(state: GameState, events: { text: string }[]): void {
       const f = acts.find((a) => a.type === forcedMeld.type);
       if (f) submit(f);
     }, 700);
+  }
+  // 手牌全部成门子但油数不够胡时，重新摸一张（避免无牌可打、牌局卡住）
+  if (!tutBoard && !pendingReveal && !isResponseTurn && isMyTurn) {
+    window.setTimeout(() => {
+      if (!game || game.state.phase !== 'discard' || game.state.currentSeat !== me) return;
+      const acts = game.humanActions();
+      if (acts.length === 1 && acts[0].type === 'draw') submit(acts[0]);
+    }, 200);
   }
 }
 

@@ -1,5 +1,5 @@
 import type { Card, GameConfig, Meld, PlayerState, Card as CardT, WakeHit, WakeRound } from './types';
-import { identifyMelds, sumOil, type MeldOption } from './melds';
+import { identifyMelds, lockedSameGroups, sumOil, type MeldOption } from './melds';
 import { sameCard } from './cards';
 
 // 将一个门子规范化为 Meld
@@ -9,8 +9,28 @@ function toMeld(opt: MeldOption): Meld {
 
 // 深度优先：把牌全部拆成"比"（3 张门子或 4 张的舵），外加恰好一对同牌作将（将可在任意位置）。
 // 返回油数最高的拆法（供胡牌判定与结算展示共用）；拆不出来返回 null。
+// 同牌 ≥3 张的一组不可拆开（D-030）：只能整组成门子（三张→坎，四张→扫穿），
+// 不能拆成「一对 + 一张散牌」，也不能拆出其中一张去凑别的门子。
 function decompose(cards: Card[]): Meld[] | null {
   const memo = new Map<string, Meld[] | null>();
+
+  // 不可拆的同牌组（按牌面分组）
+  const lockedGroups = [...lockedSameGroups(cards).values()];
+  const lockedIds = new Set<string>();
+  for (const group of lockedGroups) {
+    for (const c of group) lockedIds.add(c.id);
+  }
+  // 候选门子是否把某个同牌组拆开了（用掉其中一部分，但组里还剩牌）
+  const splitsLockedGroup = (opt: MeldOption, pool: Card[]): boolean => {
+    const used = new Set(opt.cards.map((c) => c.id));
+    for (const group of lockedGroups) {
+      const inPool = group.filter((g) => pool.some((p) => p.id === g.id));
+      if (inPool.length === 0) continue;
+      const usedCount = inPool.filter((g) => used.has(g.id)).length;
+      if (usedCount > 0 && usedCount !== inPool.length) return true;
+    }
+    return false;
+  };
 
   const solve = (pool: Card[], pairAllowed: boolean): Meld[] | null => {
     if (pool.length === 0) return [];
@@ -38,6 +58,8 @@ function decompose(cards: Card[]): Meld[] | null {
       for (let i = 0; i < pool.length; i++) {
         for (let j = i + 1; j < pool.length; j++) {
           if (!sameCard(pool[i], pool[j])) continue;
+          // 同牌 ≥3 张的组不能拆开，这一组不做将（D-030）
+          if (lockedIds.has(pool[i].id) || lockedIds.has(pool[j].id)) continue;
           const pairKey = `${pool[i].case}-${pool[i].rank}`;
           if (seenPair.has(pairKey)) continue;
           seenPair.add(pairKey);
@@ -74,6 +96,8 @@ function decompose(cards: Card[]): Meld[] | null {
 
       const seen = new Set<string>();
       for (const opt of candidates) {
+        // 同牌组不可拆开：只允许整组成门子（三张→坎/碰，四张→扫穿/开舵）
+        if (splitsLockedGroup(opt, pool)) continue;
         const ckey = `${opt.type}:${opt.cards.map((c) => c.id).sort().join(',')}`;
         if (seen.has(ckey)) continue;
         seen.add(ckey);
