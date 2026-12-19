@@ -73,14 +73,30 @@ describe('同牌组不可拆开：手上有三张一样的不能拆，四张更�
     }
   });
 
-  it('发牌时手里四张同牌：自动成扫穿（盖四张）', () => {
-    const g = createGame({ seed: 7 });
-    const sao = g.players.flatMap((p) => p.melds.filter((m) => m.type === 'saochuan'));
-    expect(sao.length).toBeGreaterThan(0);
-    for (const m of sao) {
-      expect(m.concealed).toBe(true);
-      expect(m.cards).toHaveLength(4);
+  it('发牌时手里四张同牌：直接留在手上（不自动扫穿），整组锁住不可拆', () => {
+    const g = createGame({ seed: 1 });
+    // 起手不再自动成扫穿：门子区里没有扫穿（盖）
+    expect(g.players.flatMap((p) => p.melds.filter((m) => m.type === 'saochuan'))).toHaveLength(0);
+    // 找一组起手就在手上的四张同牌
+    const byFace = new Map<string, Card[]>();
+    for (const p of g.players) {
+      for (const c of p.hand) {
+        const k = `${c.case}-${c.rank}`;
+        byFace.set(k, [...(byFace.get(k) ?? []), c]);
+      }
     }
+    const four = [...byFace.values()].find((arr) => arr.length === 4);
+    expect(four).toBeDefined();
+    // 这四张还在手上，没有进任何人的门子区
+    const owner = g.players.find((p) => p.hand.some((c) => c.id === four![0].id))!;
+    expect(owner.melds.some((m) => m.cards.some((c) => c.id === four![0].id))).toBe(false);
+    // 整组锁住：一张都打不出去
+    const state = craft(
+      [[...four!, ...loose(0)], loose(1), loose(2)],
+      { phase: 'discard', currentSeat: 0 },
+    );
+    const acts = legalActions(state, 0);
+    expect(acts.some((a) => a.type === 'discard' && four!.some((c) => c.id === a.cardId))).toBe(false);
   });
 
   it('手上有三张同牌：必须整组成坎，不能把其中一张单独打出去', () => {
@@ -101,14 +117,35 @@ describe('同牌组不可拆开：手上有三张一样的不能拆，四张更�
     expect(r.state.players[0].hand.some((c) => c.id === 'lower5-1')).toBe(false);
   });
 
-  it('手上有四张同牌：只能整组成扫穿，不能拆开打', () => {
+  it('手上有四张同牌：不能拆开打（整组锁住），但不会被自动扫穿', () => {
+    const four = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), mk('lower', 5, 4)];
     const state = craft(
-      [[mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), mk('lower', 5, 4), ...loose(0)], loose(1), loose(2)],
+      [[...four, ...loose(0)], loose(1), loose(2)],
       { phase: 'discard', currentSeat: 0 },
     );
     const acts = legalActions(state, 0);
+    // 四张一张都打不出去
+    expect(acts.some((a) => a.type === 'discard' && four.some((c) => c.id === a.cardId))).toBe(false);
+    // 也不会被强制扫穿：可以一直拿在手上（胡牌时整组算扫穿）
+    expect(acts.some((a) => a.type === 'saochuan')).toBe(false);
+    // 别的散牌照打
+    expect(acts.some((a) => a.type === 'discard')).toBe(true);
+  });
+
+  it('手上三张，摸到第四张 → 强制扫穿（四张全盖）', () => {
+    const fourth = mk('lower', 5, 4);
+    const state = craft(
+      [[mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), fourth, ...loose(0)], loose(1), loose(2)],
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: fourth } },
+    );
+    const acts = legalActions(state, 0);
     expect(acts.map((a) => a.type)).toEqual(['saochuan']);
-    expect(acts.some((a) => a.type === 'discard')).toBe(false);
+    const r = applyAction(state, acts[0]);
+    expect(r.error).toBeUndefined();
+    const meld = r.state.players[0].melds[0];
+    expect(meld.type).toBe('saochuan');
+    expect(meld.concealed).toBe(true);
+    expect(meld.cards).toHaveLength(4);
   });
 
   it('三张同牌不能拆去吃：吃法里不会出现用到锁定牌的那一组', () => {

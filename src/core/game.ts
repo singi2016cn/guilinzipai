@@ -61,18 +61,19 @@ function drawDealer(deck: Card[], playerCount: number): DealerDraw {
   return { dealer, rounds };
 }
 
-// 起手同牌不可拆（D-030）：发牌后手里三张同牌自动成坎（盖），四张同牌自动成扫穿（盖）。
-// 这一组牌从此整组留在门子区：不能拆开打、不能拆成将、不能拿去吃 / 下火。
+// 起手同牌不可拆（D-030）：
+//   - 三张同牌：发牌后自动成坎（盖）放进门子区，这三张不在手牌里，不会被拆开打出去；
+//   - 四张同牌：直接留在手上（不自动扫穿、不进门子区），整组锁住：
+//     不能拆开打、不能拆成将、不能拿去吃 / 下火；胡牌拆解时整组算一个扫穿。
 function autoFormInitialMelds(cards: Card[]): { hand: Card[]; melds: Meld[] } {
   const melds: Meld[] = [];
   const used = new Set<string>();
   for (const arr of lockedSameGroups(cards).values()) {
-    if (arr.length >= 4) {
-      melds.push({ type: 'saochuan', cards: sortHand(arr.slice(0, 4)), concealed: true });
-    } else if (arr.length === 3) {
+    if (arr.length === 3) {
       melds.push({ type: 'kan', cards: sortHand(arr), concealed: true });
+      for (const c of arr) used.add(c.id);
     }
-    for (const c of arr) used.add(c.id);
+    // 四张同牌：留在手上（玩家自己决定什么时候亮 / 扫穿），不进门子区
   }
   return { hand: sortHand(cards.filter((c) => !used.has(c.id))), melds };
 }
@@ -192,9 +193,26 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
     }
   }
   // 手里已有三张以上同牌：这一组不能拆开，只能整组成门子（D-030）
-  for (const arr of lockedSameGroups(player.hand).values()) {
-    if (arr.length >= 4) return { type: 'saochuan', seat, cardId: (drawn ?? arr[0]).id };
-    if (arr.length === 3) return { type: 'kan', seat, cardId: (drawn ?? arr[0]).id };
+  const groups = [...lockedSameGroups(player.hand).values()];
+  if (drawn) {
+    // 本次摸到的牌补足了这一组：立刻成门子（摸到第四张 → 扫穿，摸到第三张 → 坎）
+    for (const arr of groups) {
+      if (!arr.some((c) => c.id === drawn.id)) continue;
+      if (arr.length >= 4) return { type: 'saochuan', seat, cardId: drawn.id };
+      if (arr.length === 3) return { type: 'kan', seat, cardId: drawn.id };
+    }
+  }
+  // 手上已经有三张同牌：整组成坎（不能拆开）
+  for (const arr of groups) {
+    if (arr.length === 3) return { type: 'kan', seat, cardId: arr[0].id };
+  }
+  // 起手带来的四张同牌留在手上（不自动扫穿），可以一直拿着；
+  // 但手上只剩锁住的同牌组（一张都打不出去）时必须整组成门子，否则这一手无法继续
+  const locked = lockedCardIds(player.hand);
+  if (player.hand.length > 0 && player.hand.every((c) => locked.has(c.id))) {
+    for (const arr of groups) {
+      if (arr.length >= 4) return { type: 'saochuan', seat, cardId: arr[0].id };
+    }
   }
   return null;
 }

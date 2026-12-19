@@ -1,7 +1,7 @@
 import './ui/style.css';
 import type { Action, GameConfig, GameState, Card, Meld, WakeRound } from './core/types';
 import { cardLabel, sortHand } from './core/cards';
-import { sumOil, meldOil } from './core/melds';
+import { sumOil, meldOil, lockedSameGroups } from './core/melds';
 import { groupHand, MELD_LABELS } from './core/grouping';
 import { chooseAction } from './ai/ai';
 import { LocalGame } from './game/localGame';
@@ -314,7 +314,7 @@ function showRules(): void {
             <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子排在门子堆叠的最下面。</li>
             <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 &gt; 碰 &gt; 吃。扫、扫穿、开舵都是<b>强制动作</b>——能扫一定扫、能开舵一定开舵，此时不能打牌（也就不能把牌打出去让别人碰）、不能碰。</li>
             <li><b>开舵优先于碰</b>：同一张弃牌，能开舵（手里已有三张同牌）就一定开舵，不能碰；能胡先胡；然后才是碰；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
-            <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进门子区，不能拆开打、不能拆成对、也不能拿去吃或下火；四张一样的更不能拆——只能整组成扫穿（盖）。</li>
+            <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进门子区，不能拆开打、不能拆成对、也不能拿去吃或下火；<b>四张一样的更不能拆</b>——起手就直接留在手上（不自动扫穿），整组锁住：不能打出去、不能拆成对、不能拿去吃或下火，胡牌时整组算一个扫穿。</li>
             <li><b>过牌只代表自己不要</b>：你点了「过」，其他家仍然可以继续碰 / 吃 / 胡，等所有能响应的家都表过态才结束。</li>
             <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到门子区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
@@ -923,12 +923,17 @@ function render(state: GameState, events: { text: string }[]): void {
   // 自动按"比"分组：每 3-4 张码成一小堆，散牌单列；刚摸到的牌已单独显示在门子区，不再并入这里
   const displayHand = myDrawn ? myPlayer.hand.filter((c) => c.id !== myDrawn.id) : myPlayer.hand;
   const groups = groupHand(displayHand);
+  // 同牌组不可拆（D-030）：手上 ≥3 张同牌的一整组锁住，不能单独打出去 —— 标出来让玩家看得见
+  const lockGroups = [...lockedSameGroups(myPlayer.hand).values()];
+  const lockSize = new Map<string, number>();
+  for (const g of lockGroups) for (const c of g) lockSize.set(c.id, g.length);
   // 当前油仍按内核完整手牌（含刚摸到的牌）计算，保持与胡牌/扫的判定口径一致
   const myHandOil = groupHand(myPlayer.hand).reduce((sum, g) => sum + g.oil, 0);
   const myOil = myTableOil + myHandOil;
   const handHTML = groups.map((g) => {
     const cards = g.cards.map((c) => {
-      const selectable = canDiscard;
+      const lockN = lockSize.get(c.id) ?? 0;
+      const selectable = canDiscard && !lockN; // 锁定的牌不给 selectable：点不动
       const selected = selectedCardId === c.id;
       const marks = marksByCard.get(c.id) ?? [];
       const markCls = marks.length ? `act-mark act-${marks[0].cls}` : '';
@@ -936,10 +941,22 @@ function render(state: GameState, events: { text: string }[]): void {
       const markBadge = marks.length
         ? `<span class="act-badges">${marks.map((m) => `<span class="act-badge act-${m.cls}">${m.label}</span>`).join('')}</span>`
         : '';
-      return cardHTML(c, `${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''} ${markCls}`, '', markAttr, markBadge);
+      const lockBadge = lockN
+        ? `<span class="act-badges"><span class="act-badge act-lock">锁</span></span>`
+        : '';
+      return cardHTML(
+        c,
+        `${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''} ${lockN ? 'locked' : ''} ${markCls}`,
+        '', markAttr, markBadge + lockBadge,
+      );
     }).join('');
+    // 整组都是锁住的同牌时，组名不再写「扫穿 / 坎」（还没成门子），直接说明是同牌不可拆
+    const allLocked = g.cards.length > 0 && g.cards.every((c) => lockSize.has(c.id));
+    const label = allLocked
+      ? `${g.cards.length >= 4 ? '四张同牌' : '三张同牌'}`
+      : g.label;
     return `<div class="hand-group ${g.type === 'loose' ? 'loose' : 'formed'}">
-      <span class="group-label">${g.label}</span>${cards}</div>`;
+      <span class="group-label">${label}</span>${cards}</div>`;
   }).join('');
 
   let actionHTML = '';

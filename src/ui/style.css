@@ -463,6 +463,14 @@ body {
 .card.act-mark.act-saochuan, .act-badge.act-saochuan { --mark: #ff7a45; }
 .card.act-mark.act-kaiduo, .act-badge.act-kaiduo { --mark: #ff6fb5; }
 .card.act-mark.act-hu, .act-badge.act-hu, .drawn-op.act-hu { --mark: #e53935; }
+/* 同牌组不可拆（D-030）：锁住的一组同牌画冷色描边 + 「锁」角标，提示这组不能拆开打出去 */
+.my-hand .card.locked {
+  --mark: #8aa0ff;
+  border-color: var(--mark);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.5), 0 0 0 2px var(--mark), 0 0 10px rgba(138,160,255,.55), 0 2px 5px rgba(0,0,0,.35);
+  cursor: not-allowed;
+}
+.act-badge.act-lock { --mark: #8aa0ff; color: #101a33; }
 .drawn-op.act-hu { color: #fff; }
 .drawn-op.act-kan { color: #1b1300; }
 .drawn-op.act-saochuan { color: #2a1200; }
