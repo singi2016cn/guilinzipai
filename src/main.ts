@@ -150,12 +150,10 @@ function meldStackCards(m: Meld): Card[] {
   return [...sorted.filter((c) => c.id !== m.claimedId), claimed];
 }
 
-// 桌心牌墙（摸牌堆）：与其他牌一样用同一套牌背 .card.back 竖着堆成一摞，下面标剩余张数
+// 桌心牌墙（摸牌堆）：不堆叠，只展示一张牌背，下面标剩余张数
 function wallHTML(count: number): string {
-  const backs = Array.from({ length: 3 }, (_, i) =>
-    `<div class="wall-card" style="z-index:${3 - i}"><div class="card back"></div></div>`).join('');
   return `<div class="wall-count" title="牌墙剩余 ${count} 张">
-    <div class="wall-pile${count === 0 ? ' empty' : ''}">${backs}</div>
+    <div class="wall-pile${count === 0 ? ' empty' : ''}"><div class="wall-card"><div class="card back"></div></div></div>
     <span class="wall-label"><span class="wl-cap">牌墙</span><span class="wl-num"><b>${count}</b> 张</span></span>
   </div>`;
 }
