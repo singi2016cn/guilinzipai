@@ -1,5 +1,7 @@
 # 跑胡子（桂林字牌 / 扯大二 / 吃大二）
 
+[![Deploy to GitHub Pages](https://github.com/singi2016cn/guilinzipai/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/singi2016cn/guilinzipai/actions/workflows/deploy-pages.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE) [![Play](https://img.shields.io/badge/Play-GitHub%20Pages-0b4f3a)](https://singi2016cn.github.io/guilinzipai/)
+
 > 🚧 **项目目前仍处于测试阶段**：规则口径、AI 决策和界面都还在持续打磨，难免有疏漏和 Bug。**非常欢迎大家一起来完善** —— 试玩后有任何建议、发现任何问题，随手提个 [Issue](https://github.com/singi2016cn/guilinzipai/issues/new) 就好；想直接改代码、补规则或加测试，也欢迎提 Pull Request。
 
 一款纯浏览器运行的跑胡子单机版：**纯 TypeScript 规则内核 + 无框架 DOM 界面**，内置 AI 托管，3 人局你 vs 电脑，支持手机 / 平板 / PC 响应式牌桌。
