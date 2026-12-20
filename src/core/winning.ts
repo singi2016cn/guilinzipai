@@ -33,7 +33,9 @@ function decompose(cards: Card[]): Meld[] | null {
   };
 
   const solve = (pool: Card[], pairAllowed: boolean): Meld[] | null => {
-    if (pool.length === 0) return [];
+    // 胡牌必须恰好一对将（D-034）：牌池清空时，只有已经用过将（pairAllowed 已置 false）
+    // 才算合法拆法；若全程没用将（全是门子）则返回 null —— 否则「6 张牌两组坎」也会被误判成胡。
+    if (pool.length === 0) return pairAllowed ? null : [];
     // pool 始终保持按 id 升序（过滤时不变），key 无需再排序，降低每次递归的开销
     const key = `${pairAllowed ? 1 : 0}|${pool.map((c) => c.id).join(',')}`;
     const cached = memo.get(key);
@@ -150,7 +152,8 @@ export function checkClaimWin(player: PlayerState, claimMeld: Meld, config: Game
   return { canWin: oil >= config.oilThreshold, melds: restMelds, oil };
 }
 
-// 上下翻醒：大 1 上醒、小 1 下醒，不分大小写套系，每张同牌 +1 舵(5 胡)，凑 4 续翻
+// 上下翻醒：醒牌点数 +1 为上醒、-1 为下醒，分大小写套系（小写只命中同大小写，D-015），
+// 每张同牌 +1 舵(5 胡)，凑 4 同大小写续翻
 export function applyWake(
   winner: PlayerState,
   wakeCard: CardT,

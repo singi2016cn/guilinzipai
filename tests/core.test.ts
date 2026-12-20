@@ -104,17 +104,20 @@ describe('胡牌判定', () => {
   const cfg = { ...DEFAULT_CONFIG, oilThreshold: 10 };
 
   it('T-05 手牌全成比且油数达标才能胡', () => {
-    // 手牌里三张同牌按坎算（暗牌=6 胡）：小字坎(3)+小字坎(3)=6 胡 < 10，不胡
+    // 每个用例都带一对将（小一×2），构成合法胡牌结构（门子 + 恰好一对将，D-034）
+    // 小字坎(3)+小字坎(3)+将(0)=6 胡 < 10，不胡
     const low = mkCards([
       ['lower', 5], ['lower', 5], ['lower', 5],
       ['lower', 9], ['lower', 9], ['lower', 9],
+      ['lower', 1], ['lower', 1],
     ]);
     expect(checkWin({ seat: 0, hand: low, melds: [], online: true, isHost: true, isDealer: true }, cfg).canWin).toBe(false);
 
-    // 两个大字坎(6+6)=12 >= 10，可胡
+    // 两个大字坎(6+6)+将(0)=12 >= 10，可胡
     const high = mkCards([
       ['upper', 5], ['upper', 5], ['upper', 5],
       ['upper', 8], ['upper', 8], ['upper', 8],
+      ['lower', 1], ['lower', 1],
     ]);
     const r = checkWin({ seat: 0, hand: high, melds: [], online: true, isHost: true, isDealer: true }, cfg);
     expect(r.canWin).toBe(true);
@@ -125,7 +128,8 @@ describe('胡牌判定', () => {
     const hand = mkCards([
       ['lower', 5], ['lower', 5], ['lower', 5],
       ['lower', 9], ['lower', 9], ['lower', 9],
-    ]); // 小字坎×2 = 6 胡
+      ['lower', 1], ['lower', 1],
+    ]); // 小字坎×2 + 将 = 6 胡
     const player = { seat: 0, hand, melds: [], online: true, isHost: true, isDealer: true };
     expect(checkWin(player, { ...cfg, oilThreshold: 10 }).canWin).toBe(false);
     expect(checkWin(player, { ...cfg, oilThreshold: 6 }).canWin).toBe(true);
@@ -134,6 +138,24 @@ describe('胡牌判定', () => {
   it('手牌不能全部分解时不胡', () => {
     const hand = mkCards([['lower', 1], ['lower', 4], ['lower', 8]]);
     expect(checkWin({ seat: 0, hand, melds: [], online: true, isHost: true, isDealer: true }, cfg).canWin).toBe(false);
+  });
+
+  it('T-05c 无将不可胡：全部门子、没有一对将时油数再高也不胡（D-034）', () => {
+    // 6 张 = 两组坎、无将：旧实现会误判成胡（油数 12 达标），修复后必须不胡
+    const noPair = mkCards([
+      ['upper', 5], ['upper', 5], ['upper', 5],
+      ['upper', 8], ['upper', 8], ['upper', 8],
+    ]);
+    const p = { seat: 0, hand: noPair, melds: [], online: true, isHost: true, isDealer: true };
+    const r = checkWin(p, { ...cfg, oilThreshold: 10 });
+    expect(r.canWin).toBe(false);
+    // 同组牌补上一对将（小一×2）后可胡，油数不变
+    const withPair = mkCards([
+      ['upper', 5], ['upper', 5], ['upper', 5],
+      ['upper', 8], ['upper', 8], ['upper', 8],
+      ['lower', 1], ['lower', 1],
+    ]);
+    expect(checkWin({ ...p, hand: withPair }, cfg).canWin).toBe(true);
   });
 });
 

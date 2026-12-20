@@ -157,6 +157,27 @@ body {
   position: relative; overflow: hidden;
 }
 .hud .pill { background: rgba(255,255,255,.15); border-radius: 99px; padding: 3px 12px; }
+/* AI 推荐开关（D-036）：HUD 内的「荐 开/关」按钮，开启时金色描边 */
+.ai-hint-toggle {
+  background: rgba(255,255,255,.14); color: rgba(255,255,255,.75);
+  border: 1px solid rgba(255,255,255,.3); border-radius: 99px;
+  padding: 3px 10px; font-size: 12px; font-family: sans-serif; cursor: pointer;
+  white-space: nowrap; transition: .12s;
+}
+.ai-hint-toggle.on { background: rgba(255,215,106,.22); color: var(--gold); border-color: rgba(255,215,106,.7); }
+.ai-hint-toggle:active { transform: scale(.94); }
+/* HUD 右侧：AI 推荐开关 + GitHub 反馈入口 */
+.hud-right { display: flex; align-items: center; gap: 6px; }
+.feedback-btn {
+  display: inline-flex; align-items: center;
+  background: rgba(255,255,255,.14); color: rgba(255,255,255,.8);
+  border: 1px solid rgba(255,255,255,.3); border-radius: 99px;
+  padding: 3px 10px; font-size: 12px; font-family: sans-serif;
+  text-decoration: none; white-space: nowrap; transition: .12s;
+}
+.feedback-btn:hover { background: rgba(255,215,106,.22); color: var(--gold); border-color: rgba(255,215,106,.7); }
+.feedback-btn:active { transform: scale(.94); }
+.feedback-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 /* 当前出牌指示 + 倒计时 */
 .turn-pill {
@@ -470,6 +491,12 @@ body {
   cursor: not-allowed;
 }
 .act-badge.act-lock { --mark: #8aa0ff; color: #101a33; }
+/* AI 推荐（D-036）：推荐动作用到的手牌加金色虚线描边 + 「荐」角标；与门子角标可共存 */
+.card.rec-card {
+  border-color: var(--gold, #ffd76a);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.6), 0 0 0 2px var(--gold, #ffd76a), 0 0 10px rgba(255,215,106,.5), 0 2px 5px rgba(0,0,0,.35);
+}
+.act-badge.act-rec { --mark: #ffd76a; color: #3a2a00; background: linear-gradient(180deg, #ffe9a8, #ffd15c); }
 .drawn-op.act-hu { color: #fff; }
 .drawn-op.act-kan { color: #1b1300; }
 .drawn-op.act-saochuan { color: #2a1200; }
@@ -561,6 +588,19 @@ body {
 }
 .actions button.chi-confirm { background: #35c7b8; color: #04241f; }
 .actions button.chi-confirm:disabled { opacity: .38; cursor: not-allowed; }
+/* AI 推荐按钮（D-036）：推荐按钮加金色描边光晕 + 右上「荐」小标；与 hu/chi 等原样式共存 */
+.actions button.rec {
+  box-shadow: 0 0 0 2px #fff, 0 0 14px rgba(255,215,106,.95);
+  outline: 2px dashed #ffd76a; outline-offset: 2px;
+}
+.actions button .rec-tag {
+  position: absolute; top: -8px; right: -8px;
+  font-family: sans-serif; font-size: 9px; font-weight: 700; line-height: 1;
+  padding: 2px 4px; border-radius: 5px; background: #ffd76a; color: #3a2a00;
+  box-shadow: 0 1px 4px rgba(0,0,0,.4);
+}
+.actions button { position: relative; }
+.actions button.hu.rec { background: #e53935; color: #fff; }
 
 .toast {
   position: absolute; top: 42%; left: 50%; transform: translate(-50%,-50%);
@@ -882,6 +922,20 @@ body {
 }
 .tutorial-entry small { font-weight: 400; font-size: 12px; color: var(--muted); }
 .tutorial-entry:hover { background: #eff7f3; }
+
+/* 开源反馈链接区（开局页 / 结算页）：直接跳到 GitHub 提 issue */
+.feedback-links {
+  margin-top: 14px; padding-top: 12px; border-top: 1px dashed rgba(0,0,0,.14);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px;
+  font-size: 12px; color: var(--muted);
+}
+.feedback-links span { width: 100%; text-align: center; margin-bottom: 2px; }
+.feedback-links a {
+  color: var(--accent); text-decoration: none; font-weight: 600; white-space: nowrap;
+  border-bottom: 1px solid transparent;
+}
+.feedback-links a:hover { border-bottom-color: var(--accent); }
+.feedback-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* 教学全屏容器（首页 / 讲解卡片共用） */
 .screen.tut-screen {

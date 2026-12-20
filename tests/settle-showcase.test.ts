@@ -187,9 +187,11 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
   });
 
   it('自摸默认 +1 子；点炮胡：胡牌张并入胡家手牌参与拆解并标记为胡牌张', () => {
+    // 带一对将（小一×2）构成合法胡牌结构（D-034）
     const hand = [
       mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
       mk('upper', 8, 1), mk('upper', 8, 2),
+      mk('lower', 1, 1), mk('lower', 1, 2),
     ];
     const pao = mk('upper', 8, 3);
     let state: GameState = createGame({ seed: 5, oilThreshold: 10, wakeMode: 'none' });
@@ -207,7 +209,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(sr.fromSeat).toBe(1);
     expect(sr.winningCard?.id).toBe(pao.id);
     expect(ids(flat(sr.handMelds))).toEqual(ids([...hand, pao]));
-    expect(sr.handMelds.map((m) => m.type)).toEqual(['kan', 'kan']);
+    expect(sr.handMelds.map((m) => m.type).sort()).toEqual(['kan', 'kan', 'pair']);
     expect(sumOil(sr.tableMelds) + sumOil(sr.handMelds)).toBe(sr.baseOil);
     expect(sr.baseOil).toBe(12);
     // 点炮结算：12 胡折 1 舵，无自摸加分；放铳者双倍付 2 舵

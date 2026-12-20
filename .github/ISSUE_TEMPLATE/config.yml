@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 💬 先看看已有反馈 / 参与讨论
+    url: https://github.com/singi2016cn/guilinzipai/issues
+    about: 提之前可以先搜一下是否已有相同问题，也欢迎在已有 issue 里补充细节
+  - name: 🎮 在线试玩最新版
+    url: https://singi2016cn.github.io/guilinzipai/
+    about: main 分支每次更新都会自动部署，先体验再提反馈更准

@@ -1,8 +1,8 @@
 import type {
   Action, ApplyResult, Card, DealerDraw, GameConfig, GameState,
-  Meld, PlayerState, SettleResult, WinInfo,
+  Meld, PlayerState, Rank, SettleResult, WinInfo,
 } from './types';
-import { buildDeck, shuffle, sortHand, sameCard, compareCardValue } from './cards';
+import { buildDeck, shuffle, sortHand, sameCard, compareCardValue, colorOf } from './cards';
 import {
   chiOptions, findXiaohuoMelds, identifyMelds, lockedCardIds, lockedSameGroups,
   matchingInHand, sumOil, toDuo,
@@ -100,6 +100,7 @@ export function createGame(
   const { deck: shuffled, state: rngState } = shuffle(buildDeck(), drawDeck.state);
 
   const players: PlayerState[] = [];
+  const chongduoFromStart: number[] = [];
   let cursor = 0;
   const dealCount = handSize(cfg.playerCount);
   for (let seat = 0; seat < cfg.playerCount; seat++) {
@@ -107,6 +108,10 @@ export function createGame(
     const dealt = shuffled.slice(cursor, cursor + count);
     cursor += count;
     const { hand, melds } = autoFormInitialMelds(dealt);
+    // 起手自带重舵：起手就有 ≥2 组四张同牌（四张同牌按 D-031 留在手上）——
+    // 这类玩家照常打牌，只有听牌时才免弃牌（D-037）
+    const fourKindGroups = [...lockedSameGroups(dealt).values()].filter((g) => g.length === 4);
+    if (fourKindGroups.length >= 2) chongduoFromStart.push(seat);
     players.push({
       seat,
       hand,
@@ -132,6 +137,7 @@ export function createGame(
     passedSeats: [],
     log: [],
     round: 1,
+    chongduoFromStart,
   };
 }
 
@@ -157,6 +163,39 @@ function drawOne(state: GameState): ApplyResult {
     state: { ...state, players, wall, phase: 'discard', lastDraw: { seat: state.currentSeat, card }, rngState: state.rngState },
     events: [{ type: 'draw', seat: state.currentSeat, text: '摸牌' }],
   };
+}
+
+// 重舵（D-037）：门子区有「整组同牌面」的四张门子（开舵 kaiduo / 扫穿 saochuan）≥2 组。
+// 桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——重舵者动作后免弃牌，下一家直接摸牌。
+function isChongduo(melds: Meld[]): boolean {
+  const fourKinds = melds.filter((m) => m.cards.length === 4
+    && m.cards.every((c) => sameCard(c, m.cards[0])));
+  return fourKinds.length >= 2;
+}
+
+// 听牌：手牌（含门子区油数）再加某一张牌即可胡。用于起手自带重舵者的免弃牌判定。
+function isTenpai(state: GameState, seat: number): boolean {
+  const player = state.players[seat];
+  // 对齐 4 张同牌锁组：逐一试探 20 种牌面各一张，加进手牌能否成胡
+  for (const cs of ['lower', 'upper'] as const) {
+    for (let r = 1; r <= 10; r++) {
+      const probe: Card = {
+        id: `__tenpai_${cs}_${r}`, case: cs, rank: r as Rank, color: colorOf(r as Rank),
+      };
+      if (checkWin({ ...player, hand: [...player.hand, probe] }, state.config).canWin) return true;
+    }
+  }
+  return false;
+}
+
+// 做完门子动作后是否免弃牌（重舵免打，D-037）：
+//  - 非起手自带重舵：一旦重舵即免打；
+//  - 起手自带重舵（chongduoFromStart）：照常打牌，仅当听牌时才免打。
+function shouldSkipDiscardAfterMeld(state: GameState, seat: number): boolean {
+  const player = state.players[seat];
+  if (!isChongduo(player.melds)) return false;
+  if (state.chongduoFromStart?.includes(seat)) return isTenpai(state, seat);
+  return true;
 }
 
 // 手牌里除摸到的牌外，与目标同牌面的张数
@@ -223,7 +262,8 @@ export function legalActions(state: GameState, seat: number): Action[] {
 
   if (state.phase === 'discard') {
     if (state.currentSeat !== seat) return [];
-    // 手牌全部成门子（手里一张牌都没有了）：油数够就直接胡；不够则重新摸一张，避免无牌可打
+    // 手牌全部成门子（手里一张牌都没有了）：全门子没有「将」，按 D-034 不构成胡牌，
+    // 因此改为摸一张继续（避免无牌可打）；若将来规则允许「全门子胡」可在此恢复 checkWin 判定。
     if (player.hand.length === 0) {
       if (checkWin(player, state.config).canWin) return [{ type: 'hu', seat, cardId: '' }];
       return [{ type: 'draw', seat }];
@@ -318,22 +358,29 @@ function commitClaim(
   );
   void target;
   const xiahuoText = extraMelds.length ? ` · 下火 ${extraMelds.length} 组` : '';
-  return {
-    state: {
-      ...state,
-      players,
-      discards: state.discards.filter((d) => d.card.id !== action.cardId),
-      lastDiscard: undefined,
-      phase: 'discard',
-      currentSeat: action.seat,
-      pendingResponses: [],
-      passedSeats: [],
-    },
-    events: [{
-      type: action.type, seat: action.seat,
-      text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}`,
-    }],
+  const nextState: GameState = {
+    ...state,
+    players,
+    discards: state.discards.filter((d) => d.card.id !== action.cardId),
+    lastDiscard: undefined,
+    phase: 'discard',
+    currentSeat: action.seat,
+    pendingResponses: [],
+    passedSeats: [],
   };
+  const meldEvent = {
+    type: action.type, seat: action.seat,
+    text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}`,
+  };
+  // 重舵免弃牌：响应门子动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
+  if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
+    const advanced = skipToNextDraw(nextState, action.seat);
+    return {
+      state: advanced.state,
+      events: [meldEvent, { type: 'chongduo', seat: action.seat, text: '重舵免打 · 下家直接摸牌' }, ...advanced.events],
+    };
+  }
+  return { state: nextState, events: [meldEvent] };
 }
 
 // 响应阶段是否已经没有「还能响应（碰/吃/胡 等，不含过）且尚未表态」的座位：
@@ -353,6 +400,19 @@ function advanceIfResponseOver(state: GameState): ApplyResult | null {
     currentSeat: drawer,
     phase: 'draw',
     lastDiscard: undefined,
+    passedSeats: [],
+  });
+}
+
+// 重舵免弃牌（D-037）：门子动作后若形成重舵，跳过打牌，直接由该玩家的下家摸牌。
+// 在「门子动作已完成、本应进入 discard」的状态上调用；返回推进后的结果。
+function skipToNextDraw(state: GameState, seat: number): ApplyResult {
+  const drawer = nextSeat(seat, state.config.playerCount);
+  return drawOne({
+    ...state,
+    currentSeat: drawer,
+    phase: 'draw',
+    lastDraw: undefined,
     passedSeats: [],
   });
 }
@@ -565,17 +625,24 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
             }
           : p,
       );
-      return {
-        state: {
-          ...next,
-          players,
-          phase: 'discard',
-          lastDraw: undefined,
-          currentSeat: action.seat,
-          passedSeats: [],
-        },
-        events: [{ type: action.type, seat: action.seat, text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}` }],
+      const nextState: GameState = {
+        ...next,
+        players,
+        phase: 'discard',
+        lastDraw: undefined,
+        currentSeat: action.seat,
+        passedSeats: [],
       };
+      const meldEvent = { type: action.type, seat: action.seat, text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}` };
+      // 重舵免弃牌：自摸门子动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
+      if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
+        const advanced = skipToNextDraw(nextState, action.seat);
+        return {
+          state: advanced.state,
+          events: [meldEvent, { type: 'chongduo', seat: action.seat, text: '重舵免打 · 下家直接摸牌' }, ...advanced.events],
+        };
+      }
+      return { state: nextState, events: [meldEvent] };
     }
     case 'pass': {
       // 某一家「过」只表示这一家放弃本次弃牌，不等于整轮响应结束：

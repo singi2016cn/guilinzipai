@@ -176,16 +176,19 @@ describe('同牌组不可拆开：手上有三张一样的不能拆，四张更�
   it('胡牌拆解：三张同牌只能整组成坎，不能拆成「一对 + 一张散牌」', () => {
     const cfg = { ...DEFAULT_CONFIG, oilThreshold: 0 };
     const player = (hand: Card[]) => ({ seat: 0, hand, melds: [], online: true, isHost: true, isDealer: true });
-    // 小四×3 + 大四 + 小五 + 小六：拆开可以凑「大小搭 + 顺子」，但小四三张不可拆 → 拆不出来
+    // 均带一对将（小九×2）构成合法胡牌结构（D-034）
+    // 小四×3 + 大四 + 小五 + 小六 + 将：拆开可以凑「大小搭 + 顺子」，但小四三张不可拆 → 拆不出来
     const hand = [
       mk('lower', 4, 1), mk('lower', 4, 2), mk('lower', 4, 3),
       mk('upper', 4, 1), mk('lower', 5, 1), mk('lower', 6, 1),
+      mk('lower', 9, 1), mk('lower', 9, 2),
     ];
     expect(checkWin(player(hand), cfg).canWin).toBe(false);
-    // 只有两张小四时就可以拆（大小搭 + 顺子）
+    // 只有两张小四时就可以拆（大小搭 + 顺子 + 将）
     const ok = [
       mk('lower', 4, 1), mk('lower', 4, 2),
       mk('upper', 4, 1), mk('lower', 5, 1), mk('lower', 6, 1), mk('lower', 7, 1),
+      mk('lower', 9, 1), mk('lower', 9, 2),
     ];
     expect(checkWin(player(ok), cfg).canWin).toBe(true);
   });

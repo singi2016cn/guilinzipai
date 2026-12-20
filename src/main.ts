@@ -16,6 +16,12 @@ import { createTutorialScenario } from './tutorial/scenarios';
 
 const app = document.getElementById('app')!;
 
+// 开源反馈入口：直接跳到 GitHub 新建 issue（预选模板），游戏内各页面共用
+const REPO_URL = 'https://github.com/singi2016cn/guilinzipai';
+const ISSUE_CHOOSE_URL = `${REPO_URL}/issues/new/choose`;
+const ISSUE_BUG_URL = `${REPO_URL}/issues/new?template=bug_report.md`;
+const ISSUE_IDEA_URL = `${REPO_URL}/issues/new?template=feature_request.md`;
+
 const cfg: GameConfig = {
   playerCount: 3,
   oilThreshold: 10,
@@ -28,6 +34,12 @@ const cfg: GameConfig = {
 let game: LocalGame | null = null;
 let selectedCardId: string | null = null;
 let pendingReveal = false;   // 开局定庄结果尚未确认（暂停推进 AI，等待玩家点"开始出牌"）
+
+// AI 推荐开关（D-036）：默认开启，持久化到 localStorage，可在牌桌 HUD 一键切换
+const AI_HINT_KEY = 'guilin-ai-hint';
+let aiHintOn: boolean = (() => {
+  try { return localStorage.getItem(AI_HINT_KEY) !== 'off'; } catch { return true; }
+})();
 
 // 新手教学运行时：非空时处于教学流程（讲解卡片 / 牌桌实操）
 interface TutorialRuntime {
@@ -188,6 +200,12 @@ function showSetup(): void {
         </div>
         <button class="btn-primary" id="start-btn">开 局</button>
         <button class="tutorial-entry" id="tutorial-btn" type="button"><span>新手教学</span><small>8 课 · 从认牌到出师</small></button>
+        <div class="feedback-links">
+          <span>测试阶段 · 欢迎一起完善</span>
+          <a href="${ISSUE_IDEA_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">💡 提个建议</a>
+          <a href="${ISSUE_BUG_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 记录遇到的 Bug">🐛 报个 Bug</a>
+          <a href="${REPO_URL}" target="_blank" rel="noopener noreferrer" title="查看项目源码">项目主页</a>
+        </div>
       </div>
     </div>`;
 
@@ -356,6 +374,9 @@ function showRules(): void {
           <h2><i>9</i>界面与操作提示</h2>
           <ul>
             <li>手牌按「比」自动分组并标出油数；轮到你出牌时，直接点击想打出的那张手牌即可。吃、碰、胡、扫、扫穿按钮会出现在手牌上方，不想响应点「过」。</li>
+            <li><b>点牌做门子</b>：可碰 / 吃 / 扫 / 扫穿 / 开舵时，手牌里会用到的那几张会带彩色角标（碰金、吃青、扫紫、扫穿橙、开舵粉）——<b>直接点带角标的手牌</b>即可执行对应门子，不必点按钮；一张牌有多种门子时按「胡 &gt; 开舵/扫穿 &gt; 碰 &gt; 吃」取最高，多种吃法时先选一个再点「确认吃」。</li>
+            <li><b>AI 推荐</b>：轮到你决策时，AI 会用与电脑相同的策略给出建议——推荐的动作按钮带金色「荐」标与描边、对应手牌加「荐」角标。默认开启，点右上角「荐 开 / 关」可随时切换（设置会记住）。</li>
+            <li><b>重舵免打</b>：桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——门子区有 <b>2 组及以上四张同牌门子</b>（开舵 / 扫穿）就是重舵，做完吃 / 碰 / 扫 / 开舵等门子后<b>不用再打牌</b>，直接由下家摸牌；起手就带重舵的照常打牌，只在听牌时免打。</li>
             <li>门子区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组门子竖着堆成一摞——<b>从上往下数的第一张就是压在最下面那张</b>（被上面的牌盖住、只露上端字），所以吃进来的那张（以及下火门子里同牌面的那张）就放在第一张；其余牌依次叠上来，最后一张完整可见。多组门子从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙用一张牌背表示，另标「牌墙 N 张」。</li>
             <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
             <li>结算页会摊开胡家整套牌：金框「胡」是胡牌张，青蓝框「醒」是翻醒命中的牌，并列出折算与每家赔付明细。</li>
@@ -697,6 +718,8 @@ function render(state: GameState, events: { text: string }[]): void {
   if (!game) return;
   clearTurnTimer();
   const last = events[events.length - 1];
+  // 重舵免打：即便立即轮到下家，也把「重舵免打」提示显示出来（D-037）
+  const chongduoEvent = events.find((e) => e.text.includes('重舵免打'));
   const me = game.humanSeat();
   const myPlayer = state.players[me];
   // 视角以我为准：我在下方，右侧下家、上方对家、左侧上家（4 人局）
@@ -878,9 +901,11 @@ function render(state: GameState, events: { text: string }[]): void {
 
   // 可碰/吃/扫/扫穿时，把手牌里会用到的那几张标出来：
   // 同一张牌可能同时参与多种动作（如可吃顺子又可吃一二三），用不同颜色的小标签区分；
-  // 悬停动作按钮时再聚焦高亮该按钮对应的那几张牌
+  // 悬停动作按钮时再聚焦高亮该按钮对应的那几张牌。
+  // 同时建立「手牌 → 门子动作键」映射，支持直接点带角标的手牌执行对应门子（D-036）。
   const marksByCard = new Map<string, { cls: string; label: string; hi: string[] }[]>();
-  const addMark = (ids: string[], cls: string, label: string, hi: string): void => {
+  const meldActsByCard = new Map<string, string[]>();
+  const addMark = (ids: string[], cls: string, label: string, hi: string, actKey?: string): void => {
     for (const id of ids) {
       const list = marksByCard.get(id) ?? [];
       const found = list.find((m) => m.cls === cls && m.label === label);
@@ -890,6 +915,11 @@ function render(state: GameState, events: { text: string }[]): void {
         list.push({ cls, label, hi: [hi] });
       }
       marksByCard.set(id, list);
+      if (actKey) {
+        const acts = meldActsByCard.get(id) ?? [];
+        if (!acts.includes(actKey)) acts.push(actKey);
+        meldActsByCard.set(id, acts);
+      }
     }
   };
   if (showActionBar) {
@@ -899,17 +929,47 @@ function render(state: GameState, events: { text: string }[]): void {
     for (const a of humanActions) {
       if (a.type === 'peng' && discardCard) {
         const ids = myPlayer.hand.filter((c) => sameFace(c, discardCard)).map((c) => c.id);
-        addMark(ids, 'peng', '碰', 'peng');
+        addMark(ids, 'peng', '碰', 'peng', 'peng');
       } else if (a.type === 'chi' && a.cardIds) {
         const idx = chiActions.indexOf(a);
-        addMark(a.cardIds, 'chi', '吃', `chi${idx}`);
-      } else if ((a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') && drawnCard) {
-        // 刚摸到的牌单独显示在门子区，这里只标记手牌里与它同牌面的那几张
-        const ids = myPlayer.hand
-          .filter((c) => c.id !== drawnCard.id && sameFace(c, drawnCard))
-          .map((c) => c.id);
-        const label = a.type === 'saochuan' ? '扫穿' : a.type === 'kaiduo' ? '开舵' : '扫';
-        addMark(ids, a.type, label, a.type);
+        addMark(a.cardIds, 'chi', '吃', `chi${idx}`, `chi:${idx}`);
+      } else if (a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') {
+        // 触发牌：响应阶段是别人打出的弃牌，摸牌阶段是刚摸到的牌；
+        // 标记手牌里与它同牌面的那几张（不含触发牌本身）。
+        const trigger = state.phase === 'response' ? discardCard : drawnCard;
+        if (trigger) {
+          const ids = myPlayer.hand
+            .filter((c) => c.id !== trigger.id && sameFace(c, trigger))
+            .map((c) => c.id);
+          const label = a.type === 'saochuan' ? '扫穿' : a.type === 'kaiduo' ? '开舵' : '扫';
+          addMark(ids, a.type, label, a.type, a.type);
+        }
+      }
+    }
+  }
+
+  // AI 推荐（D-036）：轮到玩家决策时用 AI 策略算一个推荐动作，高亮其按钮与用到的手牌；
+  // 默认开启，可在 HUD 一键关闭（aiHintOn 持久化到 localStorage）。教学与揭示层不显示。
+  let recAction: Action | undefined;
+  let recCardIds: string[] = [];
+  if (aiHintOn && myTurn && !tutBoard && !pendingReveal) {
+    const pick = chooseAction(state, me, 'normal');
+    if (pick) {
+      recAction = humanActions.find(
+        (a) => a.type === pick.type && (a.cardId ?? '') === (pick.cardId ?? '')
+          && (a.cardIds ?? []).slice().sort().join(',') === (pick.cardIds ?? []).slice().sort().join(','),
+      ) ?? humanActions.find((a) => a.type === pick.type);
+      if (recAction) {
+        const sameFace = (a: Card, b: Card): boolean => a.case === b.case && a.rank === b.rank;
+        if (recAction.type === 'discard' && recAction.cardId) {
+          recCardIds = [recAction.cardId];
+        } else if (recAction.type === 'chi' && recAction.cardIds) {
+          recCardIds = recAction.cardIds.slice();
+        } else if (recAction.type === 'peng' || recAction.type === 'kan'
+          || recAction.type === 'saochuan' || recAction.type === 'kaiduo') {
+          const trigger = state.phase === 'response' ? state.lastDiscard?.card : state.lastDraw?.card;
+          if (trigger) recCardIds = myPlayer.hand.filter((c) => c.id !== trigger.id && sameFace(c, trigger)).map((c) => c.id);
+        }
       }
     }
   }
@@ -927,21 +987,29 @@ function render(state: GameState, events: { text: string }[]): void {
   const handHTML = groups.map((g) => {
     const cards = g.cards.map((c) => {
       const lockN = lockSize.get(c.id) ?? 0;
-      const selectable = canDiscard && !lockN; // 锁定的牌不给 selectable：点不动
+      const meldActs = meldActsByCard.get(c.id) ?? [];
+      // 带门子角标的牌可点：直接执行对应门子（D-036）；锁定的牌仍不可点
+      const selectable = (canDiscard && !lockN) || (meldActs.length > 0 && !lockN);
       const selected = selectedCardId === c.id;
       const marks = marksByCard.get(c.id) ?? [];
       const markCls = marks.length ? `act-mark act-${marks[0].cls}` : '';
       const markAttr = marks.length ? ` data-hi="${marks.flatMap((m) => m.hi).join(' ')}"` : '';
+      // data-meld-act：点这张牌可执行的门子动作键（空格分隔），见 bindUI 的点牌处理
+      const meldAttr = meldActs.length ? ` data-meld-act="${meldActs.join(' ')}"` : '';
       const markBadge = marks.length
         ? `<span class="act-badges">${marks.map((m) => `<span class="act-badge act-${m.cls}">${m.label}</span>`).join('')}</span>`
         : '';
       const lockBadge = lockN
         ? `<span class="act-badges"><span class="act-badge act-lock">锁</span></span>`
         : '';
+      // AI 推荐：给推荐动作用到的手牌加「荐」角标与描边
+      const rec = recCardIds.includes(c.id);
+      const recCls = rec ? ' rec-card' : '';
+      const recBadge = rec ? '<span class="act-badges"><span class="act-badge act-rec">荐</span></span>' : '';
       return cardHTML(
         c,
-        `${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''} ${lockN ? 'locked' : ''} ${markCls}`,
-        '', markAttr, markBadge + lockBadge,
+        `${selectable ? 'selectable' : ''} ${selected ? 'selected' : ''} ${lockN ? 'locked' : ''} ${markCls}${recCls}`,
+        '', markAttr + meldAttr, markBadge + lockBadge + recBadge,
       );
     }).join('');
     // 整组都是锁住的同牌时，组名不再写「扫穿 / 坎」（还没成门子），直接说明是同牌不可拆
@@ -953,16 +1021,23 @@ function render(state: GameState, events: { text: string }[]): void {
       <span class="group-label">${label}</span>${cards}</div>`;
   }).join('');
 
+  // AI 推荐按钮：返回是否推荐该动作，供按钮加「荐」标记（D-036）
+  const recBtn = (type: Action['type'], chiIdx?: number): boolean => {
+    if (!recAction) return false;
+    if (chiIdx !== undefined) return recAction.type === 'chi' && chiActions.indexOf(recAction) === chiIdx;
+    return recAction.type === type;
+  };
+  const recTag = '<span class="rec-tag">荐</span>';
   let actionHTML = '';
   if (showActionBar) {
     actionHTML = '<div class="actions">';
-    if (canHu) actionHTML += `<button class="hu" data-act="hu">胡</button>`;
+    if (canHu) actionHTML += `<button class="hu${recBtn('hu') ? ' rec' : ''}" data-act="hu">胡${recBtn('hu') ? recTag : ''}</button>`;
     // 强制门子：摸牌后的扫 / 扫穿 / 开舵，或响应时强制开舵（此时不提供碰）
     if (meldAction) {
       const t = meldAction.type;
-      actionHTML += `<button data-act="${t}" data-hi="${t}">${MELD_BTN[t] ?? '门子'}</button>`;
+      actionHTML += `<button class="${recBtn(t) ? 'rec' : ''}" data-act="${t}" data-hi="${t}">${MELD_BTN[t] ?? '门子'}${recBtn(t) ? recTag : ''}</button>`;
     }
-    if (canPeng) actionHTML += `<button data-act="peng" data-hi="peng">碰</button>`;
+    if (canPeng) actionHTML += `<button class="${recBtn('peng') ? 'rec' : ''}" data-act="peng" data-hi="peng">碰${recBtn('peng') ? recTag : ''}</button>`;
     if (canChi) {
       // 吃：按钮直接标出这组吃法用到的三张牌（如「吃·三四五」），多个吃法时由玩家点选后再确认
       const multiChi = chiActions.length > 1;
@@ -972,11 +1047,12 @@ function render(state: GameState, events: { text: string }[]): void {
           .filter((c): c is Card => !!c);
         const cards = state.lastDiscard ? sortHand([state.lastDiscard.card, ...handCards]) : handCards;
         const face = cards.map((c) => cardLabel(c)).join('');
-        actionHTML += `<button class="secondary chi-opt" data-chi="${i}" data-hi="chi${i}">吃·${face}</button>`;
+        const isRec = recBtn('chi', i);
+        actionHTML += `<button class="secondary chi-opt${isRec ? ' rec' : ''}" data-chi="${i}" data-hi="chi${i}">吃·${face}${isRec ? recTag : ''}</button>`;
       });
       if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
     }
-    if (mustRespond) actionHTML += `<button class="secondary" data-act="pass">过</button>`;
+    if (mustRespond) actionHTML += `<button class="secondary${recBtn('pass') ? ' rec' : ''}" data-act="pass">过${recBtn('pass') ? recTag : ''}</button>`;
     actionHTML += '</div>';
   }
 
@@ -1030,6 +1106,10 @@ function render(state: GameState, events: { text: string }[]): void {
           ${myTurn && !pendingReveal ? `<b id="turn-time">${isResponseTurn ? RESPONSE_SECONDS : TURN_SECONDS}s</b>` : ''}
         </span>
         <span class="pill">牌墙 ${state.wall.length}</span>
+        <div class="hud-right">
+          <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="AI 推荐：高亮建议的动作与手牌（点击切换）">荐 ${aiHintOn ? '开' : '关'}</button>
+          <a class="feedback-btn" href="${ISSUE_CHOOSE_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议 / 报 Bug">反馈</a>
+        </div>
         ${myTurn && !pendingReveal ? '<div class="turn-progress"><i id="turn-bar"></i></div>' : ''}
       </div>`;
   const coachHTML = tutBoard && tutStep
@@ -1063,7 +1143,7 @@ function render(state: GameState, events: { text: string }[]): void {
           </div>
           ${discardSlotHTML(me)}
         </div>
-        ${!tutBoard && !pendingReveal && last && isMyTurn ? `<div class="toast">${last.text}</div>` : ''}
+        ${!tutBoard && !pendingReveal && ((last && isMyTurn) || chongduoEvent) ? `<div class="toast">${chongduoEvent?.text ?? last!.text}</div>` : ''}
       </div>
       ${actionHTML}
     </div>
@@ -1108,10 +1188,42 @@ function render(state: GameState, events: { text: string }[]): void {
 }
 
 function bindUI(humanActions: Action[]): void {
-  // 选牌出牌
+  const chiActions = humanActions.filter((a) => a.type === 'chi');
+  // 门子动作键 → 具体 Action：hu / peng / kan / saochuan / kaiduo / chi:<idx>
+  const meldActFromKey = (key: string): Action | undefined => {
+    if (key === 'hu') return humanActions.find((a) => a.type === 'hu');
+    if (key === 'peng') return humanActions.find((a) => a.type === 'peng');
+    if (key === 'kan' || key === 'saochuan' || key === 'kaiduo') return humanActions.find((a) => a.type === key);
+    if (key.startsWith('chi:')) return chiActions[Number(key.slice(4))];
+    return undefined;
+  };
+  // 响应优先级（高 → 低）：胡 > 开舵/扫穿 > 碰/扫/坎 > 吃。点带多个角标的牌时取最高优先级
+  const MELD_PRIORITY: Record<string, number> = {
+    hu: 0, kaiduo: 1, saochuan: 1, peng: 2, kan: 2, chi: 3,
+  };
+
+  // 选牌出牌 / 点带角标的手牌直接做门子（D-036）
   document.querySelectorAll('[data-card]').forEach((el) => {
     el.addEventListener('click', () => {
-      const id = (el as HTMLElement).dataset.card!;
+      const cardEl = el as HTMLElement;
+      const id = cardEl.dataset.card!;
+      const meldKeys = (cardEl.dataset.meldAct ?? '').split(' ').filter(Boolean);
+      if (meldKeys.length) {
+        // 把这张牌可用的门子动作按优先级排序，取最高档
+        const acts = meldKeys.map(meldActFromKey).filter((a): a is Action => !!a);
+        if (acts.length) {
+          const bestTier = Math.min(...acts.map((a) => MELD_PRIORITY[a.type] ?? 9));
+          const best = acts.filter((a) => MELD_PRIORITY[a.type] === bestTier);
+          // 同一档里有多个吃法：走现有的「点选吃法 + 确认」流程；其它直接执行
+          if (bestTier === 3 && best.length > 1) {
+            chooseChiAndFocus(best, cardEl);
+            return;
+          }
+          focusCards(null);
+          submit(best[0]);
+          return;
+        }
+      }
       selectedCardId = id;
       const act = humanActions.find((a) => a.type === 'discard' && a.cardId === id);
       if (act) {
@@ -1140,12 +1252,22 @@ function bindUI(humanActions: Action[]): void {
   };
 
   // 吃：单选直接吃；有多个吃法时先点选一个（选中并聚焦对应手牌），再点「确认吃」执行
-  const chiActions = humanActions.filter((a) => a.type === 'chi');
   const chiBtns = Array.from(document.querySelectorAll<HTMLElement>('[data-chi]'));
   const confirmChi = document.getElementById('chi-confirm') as HTMLButtonElement | null;
   const multiChi = chiActions.length > 1;
   let chosenChi: number | null = null;
   const chosenTokens = (): string[] | null => (chosenChi === null ? null : [`chi${chosenChi}`]);
+  const selectChi = (idx: number): void => {
+    chosenChi = idx;
+    chiBtns.forEach((b, i) => b.classList.toggle('chosen', i === idx));
+    if (confirmChi) confirmChi.disabled = false;
+    focusCards([`chi${idx}`]);
+  };
+  // 点带「吃」角标的手牌且有多种吃法时：定位到该牌参与的吃法并选中第一个，等玩家确认
+  const chooseChiAndFocus = (acts: Action[], _cardEl: HTMLElement): void => {
+    const idxs = acts.map((a) => chiActions.indexOf(a)).filter((i) => i >= 0);
+    if (idxs.length) selectChi(idxs[0]);
+  };
   chiBtns.forEach((el) => {
     const idx = Number(el.dataset.chi);
     el.addEventListener('click', () => {
@@ -1156,10 +1278,7 @@ function bindUI(humanActions: Action[]): void {
         submit(act);
         return;
       }
-      chosenChi = idx;
-      chiBtns.forEach((b, i) => b.classList.toggle('chosen', i === idx));
-      if (confirmChi) confirmChi.disabled = false;
-      focusCards([`chi${idx}`]);
+      selectChi(idx);
     });
     if (multiChi) {
       el.addEventListener('mouseenter', () => focusCards([`chi${idx}`]));
@@ -1187,6 +1306,12 @@ function bindUI(humanActions: Action[]): void {
   });
 
   document.getElementById('reveal-btn')?.addEventListener('click', dismissReveal);
+  // AI 推荐开关：即时切换并持久化，重渲染当前局面（D-036）
+  document.getElementById('ai-hint-toggle')?.addEventListener('click', () => {
+    aiHintOn = !aiHintOn;
+    try { localStorage.setItem(AI_HINT_KEY, aiHintOn ? 'on' : 'off'); } catch { /* 隐私模式下忽略 */ }
+    render(game!.state, []);
+  });
 }
 
 function submit(action: Action): void {
@@ -1338,11 +1463,17 @@ function renderResult(state: GameState): void {
       <div class="next-dealer">下一局由 ${r.winner === me ? '你' : `${windOf(state, r.winner)}家`} 继续坐庄</div>
       <button class="btn-primary" id="again-btn">再来一局</button>
       <button class="btn-primary btn-ghost" id="menu-btn" style="margin-top:8px">返回菜单</button>
+      <div class="feedback-links">
+        <span>这局有想法或发现问题？</span>
+        <a href="${ISSUE_IDEA_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">💡 提个建议</a>
+        <a href="${ISSUE_BUG_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 记录遇到的 Bug">🐛 报个 Bug</a>
+      </div>
     </div></div>`;
   document.getElementById('again-btn')!.onclick = () => {
     startRound();
   };
   document.getElementById('menu-btn')!.onclick = showSetup;
 }
+
 
 showSetup();

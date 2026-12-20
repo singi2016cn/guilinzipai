@@ -170,4 +170,5 @@ export interface GameState {
   settleResult?: SettleResult;
   log: Action[];            // 已接受动作，用于重连/回放
   round: number;
+  chongduoFromStart?: number[]; // 起手就带重舵（≥2 组四张同牌）的座位：这类玩家照常打牌，仅听牌时免弃牌（D-037）
 }

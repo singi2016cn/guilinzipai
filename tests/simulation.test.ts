@@ -98,10 +98,11 @@ describe('完整对局模拟', () => {
       id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
       color: [2, 7, 10].includes(r) ? 'red' : 'black',
     } as Card);
-    // 胡家手牌5张：一个大字坎(6) + 一对大字8；点炮牌为第3张8 → 组成第二个坎(6)，共12胡达标
+    // 胡家手牌：大字坎(6) + 一对大字8 + 一对将(小一×2)；点炮牌为第3张8 → 组成第二个坎(6)，共12胡达标（D-034 必须有将）
     const hand = [
       mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
       mk('upper', 8, 1), mk('upper', 8, 2),
+      mk('lower', 1, 1), mk('lower', 1, 2),
     ];
     const paoCard = mk('upper', 8, 3);
     let state = createGame({ seed: 5, oilThreshold: 10, wakeMode: 'up-down' });
@@ -128,5 +129,30 @@ describe('完整对局模拟', () => {
     expect(payouts[0].from).toBe(1);
     expect(payouts[0].amount).toBe(sr.settleDuo * 2);
     expect(payouts[0].amount).toBeLessThan(sr.totalOil * 2); // 不再直接按胡数赔付
+  });
+});
+
+describe('AI 出牌决策', () => {
+  it('出牌排除自身重复计数：孤张比能成搭的牌更该打，且不会把「一对小写+一张大写」误算成大小搭', () => {
+    const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
+      id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
+      color: [2, 7, 10].includes(r) ? 'red' : 'black',
+    } as Card);
+    // 手牌：小写三×2 + 大写三×1（合法大小搭）+ 两张孤张（小写八、大写九）
+    // 无三张同牌、无强制门子、无胡，进入纯出牌决策
+    const hand = [
+      mk('lower', 3, 1), mk('lower', 3, 2), mk('upper', 3, 1),
+      mk('lower', 8, 1), mk('upper', 9, 1),
+    ];
+    const base = createGame({ seed: 1, oilThreshold: 10 }, { fixedDealer: 0 });
+    const state: GameState = {
+      ...base,
+      phase: 'discard', currentSeat: 0,
+      players: base.players.map((p, i) => (i === 0 ? { ...p, hand } : p)),
+    };
+    const action = chooseAction(state, 0, 'normal');
+    expect(action?.type).toBe('discard');
+    // 应打出孤张之一（小写八 / 大写九），而不是拆掉能成大小搭的三张
+    expect(['lower8-1', 'upper9-1']).toContain(action!.cardId);
   });
 });

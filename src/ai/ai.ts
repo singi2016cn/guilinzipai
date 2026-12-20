@@ -7,15 +7,17 @@ export type Difficulty = 'easy' | 'normal' | 'hard';
 // 评估一张手牌的"有用度"：能与多少其他牌组成门子
 function cardUsefulness(hand: Card[], card: Card): number {
   let score = 0;
-  // 同牌面张数
+  // 同牌面张数（含自己：单张给基础分 2，一对给 5，三张给 8）
   const same = hand.filter((c) => c.case === card.case && c.rank === card.rank);
   if (same.length >= 3) score += 8;
   else if (same.length === 2) score += 5;
   else if (same.length === 1) score += 2;
-  // 参与顺子/搭子的潜力
-  for (let i = 0; i < hand.length; i++) {
-    for (let j = i + 1; j < hand.length; j++) {
-      const melds = identifyMelds([card, hand[i], hand[j]]);
+  // 参与顺子/搭子的潜力：必须与「其他」牌组合，排除 card 自身，
+  // 否则 [小三, 小三(自己), 大三] 会被误识别成大小搭而虚增评分。
+  const others = hand.filter((c) => c.id !== card.id);
+  for (let i = 0; i < others.length; i++) {
+    for (let j = i + 1; j < others.length; j++) {
+      const melds = identifyMelds([card, others[i], others[j]]);
       for (const m of melds) {
         if (m.type === 'one-two-three' || m.type === 'two-seven-ten') score += 4;
         else if (m.type === 'sequence' || m.type === 'big-small-pair') score += 2;
