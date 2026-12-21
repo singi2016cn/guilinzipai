@@ -80,13 +80,19 @@ docs/              GDD 与详细技术设计（含决策记录）
 
 ## 一键报 Bug 自动建单
 
-「报Bug」提交时会直接用内置 token 调 GitHub API，在仓库里自动创建 Issue（标签 `bug`），用户无需登录 GitHub。token 定义在 `src/main.ts` 的 `GITHUB_BUG_TOKEN`，功能开箱即用，无需任何后端或额外配置。
+「报Bug」提交时会调 GitHub API，在仓库里自动创建 Issue（标签 `bug`），用户无需登录 GitHub。token **不入库**：本地放在 `.env.local`，CI 由仓库 Secret 注入，构建时通过 `import.meta.env.VITE_GITHUB_BUG_TOKEN` 打进产物。未配置或 token 失效时自动退回「预填发布页」，功能不会报错。
 
-提交后的完整流程：浏览器绘制当前局面快照并把 PNG 写进系统剪贴板 → 自动创建 Issue 并直接打开该 Issue 页面 → 在正文编辑框按 `⌘V` / `Ctrl+V` 粘贴截图、补充描述后保存。剪贴板不可用（浏览器不支持或未授权）时截图改为下载 PNG；本局操作日志始终另存一份 `.txt` 备份。自动提交失败（网络异常、token 失效或权限不足）会退回 GitHub 预填发布页，长对局还会自动省略较早的操作记录以避免 URL 超限。
+**首次配置**
 
-> ⚠️ **安全提示**：token 会随构建产物下发到浏览器，等于对所有人公开。任何拿到它的人都能以项目账号建 issue；公开仓库里的 `github_pat_` 一旦被 GitHub secret scanning 扫到，会通知并可能自动吊销，功能随之失效。建议：把 token 权限收到最小（仅本仓库 + `Issues: Read and write`）、定期轮换；失效时提交流程会自动退回「预填发布页」，不会卡住用户。
+1. **建 token**：GitHub → Settings → Developer settings → **Fine-grained tokens**，Repository access 只选 `guilinzipai`，Permissions 只勾 `Issues: Read and write`，有效期建议 90 天。
+2. **本地**：项目根目录建 `.env.local`，写入 `VITE_GITHUB_BUG_TOKEN=<你的 token>`（该文件已被 `.gitignore` 忽略）。
+3. **线上**：仓库 Settings → Secrets and variables → Actions → **New repository secret**，名字填 `VITE_GITHUB_BUG_TOKEN`，值为同一个 token；[deploy-pages.yml](.github/workflows/deploy-pages.yml) 会在构建时注入。
 
-**更换 token**：修改 `src/main.ts` 的 `GITHUB_BUG_TOKEN` 后重新构建部署即可。若今后想彻底避免前端暴露，需要在服务端代持 token（当前方案已按需求简化为纯前端）。
+**提交后的完整流程**：浏览器绘制当前局面快照并把 PNG 写进系统剪贴板 → 自动创建 Issue（标题自动生成为 `[Bug] 描述前 24 字（第 N 局）`，正文含操作记录与对局环境）并直接打开该 Issue 页面 → 在正文编辑框按 `⌘V` / `Ctrl+V` 粘贴截图、补充描述后保存。整个过程不下载任何文件：日志直接写进 Issue 正文，截图只走剪贴板（剪贴板不可用时截图无法自动带上，会提示重试）。自动提交失败（网络异常、token 失效或权限不足）会退回 GitHub 预填发布页，长对局还会自动省略较早的操作记录以避免 URL 超限。
+
+> ⚠️ **安全提示**：构建时注入只是让**仓库源码**不含明文，线上 JS 里依然能读到 token（任何人打开 DevTools 即可拿到，也能直接拿它建 issue）。务必把 token 权限收到最小（仅本仓库 + `Issues: Read and write`）并定期轮换；发现异常建单立刻 revoke。历史上明文写过 token 的仓库会被 GitHub secret scanning 标记，且明文 PAT 推送到公开仓库时会被 Push Protection 拒绝、推送后还可能被自动吊销——所以不要改回把 token 写进源码。
+
+**轮换 token**：更新 `.env.local` 与 Actions secret 后重新构建部署即可。
 
 ## 测试
 

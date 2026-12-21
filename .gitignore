@@ -5,3 +5,6 @@ dist/
 .workbuddy/
 searched-images/
 .tmp-*
+# 本地构建密钥（VITE_ 前缀会注入前端产物，只在本地 / CI 使用，绝不入库）
+.env.local
+.env.*.local

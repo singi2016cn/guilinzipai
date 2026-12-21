@@ -33,6 +33,9 @@ jobs:
           npm run typecheck
           npm run test
       - name: Build (GitHub Pages base)
+        env:
+          # 报 Bug 自动建单用的 token：在仓库 Settings → Secrets and variables → Actions 里配置
+          VITE_GITHUB_BUG_TOKEN: ${{ secrets.VITE_GITHUB_BUG_TOKEN }}
         run: npx vite build --base=/guilinzipai/
       - name: Setup Pages
         uses: actions/configure-pages@v5

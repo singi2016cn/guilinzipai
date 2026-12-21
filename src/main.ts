@@ -19,7 +19,7 @@ import {
 } from './game/history';
 import {
   collectBugReport, buildIssueUrlResult, formatBugReportMarkdown, bugIssueTitle,
-  formatBugReportText, type BugEnv, type BugReport,
+  type BugEnv, type BugReport,
 } from './game/bugReport';
 
 const app = document.getElementById('app')!;
@@ -30,10 +30,10 @@ const ISSUE_CHOOSE_URL = `${REPO_URL}/issues/new/choose`;
 const ISSUE_BUG_URL = `${REPO_URL}/issues/new?template=bug_report.md`;
 const ISSUE_IDEA_URL = `${REPO_URL}/issues/new?template=feature_request.md`;
 
-// 一键报 Bug 自动建单：直接用内置 token 调 GitHub API 创建 Issue。
-// 注意：token 会随构建产物下发到浏览器，等于公开；公开仓库可能被 GitHub secret scanning 吊销。
-// 留空时退回「预填 GitHub 发布页」的纯前端流程。
-const GITHUB_BUG_TOKEN = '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';
+// 一键报 Bug 自动建单：用构建时注入的 token 直接调 GitHub API 创建 Issue。
+// token 来自 .env.local（本地）或仓库 Secret（CI），源码里不含明文；
+// 未注入时退回「预填 GitHub 发布页」的纯前端流程。
+const GITHUB_BUG_TOKEN = import.meta.env.VITE_GITHUB_BUG_TOKEN ?? '';
 const GITHUB_BUG_API = 'https://api.github.com/repos/singi2016cn/guilinzipai/issues';
 
 const cfg: GameConfig = {
@@ -556,7 +556,7 @@ function openBugModal(): void {
       </div>
       <p class="bug-modal-note">${GITHUB_BUG_TOKEN
         ? '提交后会自动在项目仓库创建 Issue 并打开该页面；截图会复制到剪贴板，粘贴即可。'
-        : '提交会打开 GitHub 发布页并预填内容；截图会先下载到本机，发布时手动附上即可。'}</p>
+        : '提交会打开 GitHub 发布页并预填内容；截图在剪贴板里，粘贴即可。'}</p>
     </div>`;
   document.body.appendChild(modal);
   const close = () => modal.remove();
@@ -571,13 +571,10 @@ function openBugModal(): void {
     const prefillWindow = window.open('about:blank', '_blank');
     const desc = (document.getElementById('bug-desc') as HTMLTextAreaElement).value;
     const shot = await captureScreenshot();
-    const stamp = Date.now();
-    // 截图优先放进剪贴板：提交后用户直接在 Issue 编辑框里粘贴即可
+    // 截图只放进剪贴板，用户提交后直接在 Issue 编辑框里粘贴；不再下载 PNG
     const shotCopied = shot ? await copyShotToClipboard(shot) : false;
-    if (shot && !shotCopied) downloadBlob(`跑胡子-bug截图-${stamp}.png`, shot);
+    // 操作记录随报告正文一起写进 Issue，不再下载 .txt
     const report = collectBugReport(game!.state, game!.humanSeat(), currentBugEnv(), desc, !!shot);
-    // 纯文本备份也下载一份，便于贴到任意反馈渠道
-    downloadText(`跑胡子-bug报告-${stamp}.txt`, formatBugReportText(report), 'text/plain;charset=utf-8');
 
     // 优先用内置 token 直接创建 Issue（正文走 POST，不受 URL 长度限制）；失败时退回预填发布页
     if (GITHUB_BUG_TOKEN) {
@@ -679,7 +676,7 @@ function showBugDone(p: {
   const shotText = p.shotCopied
     ? '局面截图已复制到剪贴板，在 Issue 编辑框按 ⌘V / Ctrl+V 粘贴即可'
     : p.hasScreenshot
-      ? '截图未能复制到剪贴板，已下载到本机，可手动拖入 Issue'
+      ? '截图未能复制到剪贴板，允许剪贴板权限后重新提交即可'
       : '截图未能生成，可在 Issue 里手动补充';
   box.innerHTML = `
     <div class="bug-modal-head">
@@ -688,12 +685,12 @@ function showBugDone(p: {
     </div>
     <ul class="bug-done-list">
       <li>${shotText}</li>
-      <li>完整操作日志已下载为 .txt 备份</li>
+      <li>本局操作记录与对局环境已自动写入 Issue 正文</li>
       <li>${created ? '已打开 Issue 页面，可直接编辑描述、粘贴截图后保存' : '已打开 GitHub 发布页并预填标题与正文，点「Submit new issue」完成提交'}</li>
     </ul>
     ${p.apiFailed ? '<p class="bug-modal-note bug-warn">自动提交未成功（网络异常、token 失效或权限不足），已改为预填发布页。</p>' : ''}
     ${p.omittedSteps > 0
-      ? `<p class="bug-modal-note bug-warn">本局共 ${p.totalSteps} 步操作，发布页只预填最近 ${kept} 步；完整日志在下载的 .txt 里，可整段粘进 Issue。</p>`
+      ? `<p class="bug-modal-note bug-warn">本局共 ${p.totalSteps} 步操作，发布页只预填最近 ${kept} 步（预填模式受 URL 长度限制）。</p>`
       : ''}
     <p class="bug-modal-note">描述不填也能直接提交${p.shotCopied ? '；截图已在剪贴板里' : ''}。</p>
     <div class="bug-modal-actions">
