@@ -555,7 +555,7 @@ function openBugModal(): void {
         <button class="btn-primary btn-ghost" id="bug-cancel" type="button">取消</button>
       </div>
       <p class="bug-modal-note">${GITHUB_BUG_TOKEN
-        ? '提交后会自动在项目仓库创建 Issue；截图先下载到本机，创建后拖入补充即可。'
+        ? '提交后会自动在项目仓库创建 Issue 并打开该页面；截图会复制到剪贴板，粘贴即可。'
         : '提交会打开 GitHub 发布页并预填内容；截图会先下载到本机，发布时手动附上即可。'}</p>
     </div>`;
   document.body.appendChild(modal);

@@ -759,7 +759,10 @@ body {
   font-size: 14px; font-family: inherit; resize: vertical; color: var(--ink); background: #fff; }
 .bug-desc:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .bug-modal-actions { display: flex; gap: 8px; margin-top: 14px; }
-.bug-modal-actions .btn-primary { flex: 1; }
+/* 两个按钮严格等分：basis 归零 + 允许收缩；ghost 按钮带 1px 边框，这里给实心按钮补同宽透明边框，
+   否则两按钮的外框尺寸会差 2px */
+.bug-modal-actions > * { flex: 1 1 0; width: auto; min-width: 0; box-sizing: border-box; }
+.bug-modal-actions > .btn-primary:not(.btn-ghost) { border: 1px solid transparent; }
 .bug-modal-note { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 12px; }
 /* 提交后的回执：说明已下载的截图 / 日志与省略提示 */
 .bug-done-list { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.9; color: var(--ink); }
@@ -768,8 +771,8 @@ body {
 /* 与弹框里的 .btn-primary 完全同尺寸，避免两个按钮一高一矮 */
 .bug-done-link { flex: 1; display: flex; align-items: center; justify-content: center;
   box-sizing: border-box; background: var(--accent); color: #fff; border-radius: 12px;
-  padding: 14px; margin-top: 12px; font-size: 17px; font-weight: 600; letter-spacing: 2px;
-  text-decoration: none; }
+  border: 1px solid transparent; padding: 14px; margin-top: 12px; font-size: 17px;
+  font-weight: 600; letter-spacing: 2px; text-decoration: none; }
 .bug-done-link:hover { filter: brightness(1.1); }
 /* 结算页的一键报 Bug 入口（与 .feedback-links a 视觉一致） */
 .feedback-links .bug-link { background: none; border: none; padding: 0; font: inherit;
