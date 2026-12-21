@@ -118,7 +118,7 @@ export interface SettleResult {
   wakeDuo: number;          // 翻醒折算子数（每张醒 +1 子）
   totalDuo: number;         // 胡数合计折算子数（桂林口径，即官方舵） = baseDuo + wakeDuo
   selfDrawDuo: number;      // 自摸加分：自摸 +1 子模式为 1；自摸翻倍模式为 totalDuo（即翻倍多出的部分）；点炮 0
-  settleDuo: number;        // 自摸结算子数 = totalDuo + selfDrawDuo（默认 +1 子）；点炮 = totalDuo（放铳者另 ×2）
+  settleDuo: number;        // 自摸结算子数 = totalDuo + selfDrawDuo（默认 +1 子）；点炮 = totalDuo（放炮者另 ×2）
   selfDrawMode?: SelfDrawMode; // 本局自摸结算方式（结算页展示用）
   payouts: { from: number; to: number; amount: number }[]; // amount 单位：子（舵）
   wakeCards: Card[];

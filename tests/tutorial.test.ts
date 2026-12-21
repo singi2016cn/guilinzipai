@@ -63,7 +63,7 @@ describe('新手教学：预设局面与任务', () => {
     }
   });
 
-  it('点炮教学局面：放铳者按总子数 ×2 赔付', () => {
+  it('点炮教学局面：放炮者按总子数 ×2 赔付', () => {
     const state = createTutorialScenario('hu-discard');
     const hu = legalActions(state, 0).find((a) => a.type === 'hu')!;
     const res = applyAction(state, hu);

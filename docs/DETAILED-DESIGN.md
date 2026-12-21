@@ -99,7 +99,7 @@
 - 起胡门槛：默认 10 油（D-005），可由 `GameConfig.oilThreshold` 编辑。油数为各"比"胡数之和。
 - **最终以「子」结算，不直接按胡赔付**（D-012/D-013，官方桂林口径；桂林称"舵"为"子"，界面与结算单位统一用「子」，1 子 = 1 舵，代码字段沿用 `*Duo`）：胡为计分基本单位，每 5 胡 = 1 子、逢 5 进 1，10 胡起胡对应 1 子，即 `子 = floor((胡 - 5) / 5)`（10–14 胡 = 1 子、15–19 胡 = 2 子、20–24 胡 = 3 子…）；`src/core/melds.ts` 的 `toDuo()` 负责换算。
 - 翻醒：每张醒牌 +1 子（即 +5 胡），`wakeDuo = wakeOil / 5`，`totalDuo = baseDuo + wakeDuo`。
-- 自摸（D-016，开局可配置 `GameConfig.selfDrawMode`）：默认 `plus-one`，+1 子，其余各家各付 `settleDuo = totalDuo + 1` 子；可选 `double` 自摸翻倍，其余各家各付 `settleDuo = totalDuo × 2` 子。点炮：无自摸加分，放铳者付 `totalDuo × 2` 子（仅放铳者付，其余家不付）。
+- 自摸（D-016，开局可配置 `GameConfig.selfDrawMode`）：默认 `plus-one`，+1 子，其余各家各付 `settleDuo = totalDuo + 1` 子；可选 `double` 自摸翻倍，其余各家各付 `settleDuo = totalDuo × 2` 子。点炮：无自摸加分，放炮者付 `totalDuo × 2` 子（仅放炮者付，其余家不付）。
 - 结算字段：`baseDuo / wakeDuo / totalDuo / selfDrawDuo / settleDuo`，`payouts[].amount` 单位为子；`baseOil / wakeOil / totalOil` 保留作胡数核对展示。结算页会展示「底牌 X 胡 (+ 翻醒 Y 胡) = Z 胡 → 折算 N 子」、自摸 +1 子（或自摸翻倍 ×2）/ 点炮 ×2 与各笔子数赔付。
 - **不支持一炮多响**（D-007、D-011）：一张弃牌同时只判一家胡。裁决顺序（官方口径）：若为自摸，摸牌者能胡则优先胡；否则（含点炮）按出牌/座位顺序，顺时针最近可胡者先胡，后面玩家不可胡。
 - **翻醒**（D-008）：默认开启"上下翻醒"，胡牌后翻牌给胡家追加油数，规则见 2.7。
@@ -213,7 +213,7 @@ interface SettleResult {
   wakeDuo: number;         // wakeOil / 5（每张醒 +1 子）
   totalDuo: number;        // toDuo(totalOil) = baseDuo + wakeDuo
   selfDrawDuo: number;     // 自摸 +1 子（默认）或翻倍多出的 totalDuo；点炮 0
-  settleDuo: number;       // 自摸每家应付（默认 totalDuo + 1；翻倍 totalDuo × 2）；点炮 totalDuo（放铳者 ×2）
+  settleDuo: number;       // 自摸每家应付（默认 totalDuo + 1；翻倍 totalDuo × 2）；点炮 totalDuo（放炮者 ×2）
   selfDrawMode?: SelfDrawMode; // 本局自摸结算方式
   payouts: { from: number; to: number; amount: number }[]; // amount 单位：子（桂林称舵为子）
   wakeCards: Card[];

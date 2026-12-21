@@ -212,7 +212,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(sr.handMelds.map((m) => m.type).sort()).toEqual(['kan', 'kan', 'pair']);
     expect(sumOil(sr.tableMelds) + sumOil(sr.handMelds)).toBe(sr.baseOil);
     expect(sr.baseOil).toBe(12);
-    // 点炮结算：12 胡折 1 舵，无自摸加分；放铳者双倍付 2 舵
+    // 点炮结算：12 胡折 1 舵，无自摸加分；放炮者双倍付 2 舵
     expect(sr.totalDuo).toBe(1);
     expect(sr.selfDrawDuo).toBe(0);
     expect(sr.settleDuo).toBe(1);

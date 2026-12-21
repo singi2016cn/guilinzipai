@@ -199,7 +199,7 @@ function resultDetailLines(rec: RoundRecord): string[] {
   const out: string[] = [];
   out.push(`底牌 ${r.baseOil} 胡${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 胡` : ''} = ${r.totalOil} 胡 → 折算 ${r.totalDuo} 子`);
   if (r.winType === 'discard' && r.fromSeat !== undefined) {
-    out.push(`放铳者：${relSeatName(r.fromSeat, rec.humanSeat, rec.playerCount)}（付 ${r.settleDuo} 子 ×2 = ${(r.settleDuo ?? 0) * 2} 子）`);
+    out.push(`放炮者：${relSeatName(r.fromSeat, rec.humanSeat, rec.playerCount)}（付 ${r.settleDuo} 子 ×2 = ${(r.settleDuo ?? 0) * 2} 子）`);
   } else {
     out.push(`自摸：每家付 ${r.settleDuo} 子`);
   }

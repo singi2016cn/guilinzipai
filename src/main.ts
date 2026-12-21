@@ -412,10 +412,10 @@ function showRules(): void {
             <li><b>翻醒加子</b>：翻醒每命中一张 +1 子，直接加到总子数上；<b>总子数 = 底牌折子 + 翻醒子数</b>。</li>
             <li><b>自摸（默认「+1 子」）</b>：其余每家各付 <b>总子数 + 1</b> 子。</li>
             <li><b>自摸翻倍（开局可选）</b>：其余每家各付 <b>总子数 × 2</b> 子。</li>
-            <li><b>点炮</b>：放铳者一人付 <b>总子数 × 2</b> 子，其他家不付。</li>
+            <li><b>点炮</b>：放炮者一人付 <b>总子数 × 2</b> 子，其他家不付。</li>
             <li><b>荒庄</b>：牌墙摸尽仍无人胡则流局、不结算，下一局重新抽牌定庄。</li>
           </ul>
-          <div class="rule-example">例：底牌 15 胡 → 折 2 子；翻醒命中 3 张 → +3 子，共 5 子。自摸默认再 +1 子，每家付 <b>6 子</b>；若开局选了自摸翻倍，每家付 <b>10 子</b>；若为点炮，放铳者付 <b>10 子</b>。</div>
+          <div class="rule-example">例：底牌 15 胡 → 折 2 子；翻醒命中 3 张 → +3 子，共 5 子。自摸默认再 +1 子，每家付 <b>6 子</b>；若开局选了自摸翻倍，每家付 <b>10 子</b>；若为点炮，放炮者付 <b>10 子</b>。</div>
         </section>
 
         <section class="rule-sec">
@@ -785,7 +785,7 @@ function showHistoryDetail(id: string): void {
   } else {
     resultLines.push(`底牌 ${r.baseOil} 胡${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 胡` : ''} = ${r.totalOil} 胡 → 折算 ${r.totalDuo} 子`);
     if (r.winType === 'discard' && r.fromSeat !== undefined) {
-      resultLines.push(`放铳者：${relSeatName(r.fromSeat, rec.humanSeat, rec.playerCount)}（付 ${r.settleDuo} 子 ×2）`);
+      resultLines.push(`放炮者：${relSeatName(r.fromSeat, rec.humanSeat, rec.playerCount)}（付 ${r.settleDuo} 子 ×2）`);
     } else {
       resultLines.push(`自摸：每家付 ${r.settleDuo} 子`);
     }
@@ -1862,7 +1862,7 @@ function renderResult(state: GameState): void {
     </div>`;
   const subText = r.winType === 'self-draw'
     ? '自摸 · 各家赔付'
-    : `点炮${r.fromSeat !== undefined ? `（${r.fromSeat === me ? '你' : `${windOf(state, r.fromSeat)}家`}放铳）` : ''} · 放铳者双倍赔付`;
+    : `点炮${r.fromSeat !== undefined ? `（${r.fromSeat === me ? '你' : `${windOf(state, r.fromSeat)}家`}放炮）` : ''} · 放炮者双倍赔付`;
   // 结算按「子」（桂林口径，即官方称的舵）：胡数先换算成子（10–14 胡 = 1 子、15–19 胡 = 2 子…）；
   // 自摸默认 +1 子，或开局选择自摸翻倍（每家按总子数 ×2 付）；点炮 ×2
   const selfDrawMode = r.selfDrawMode ?? state.config.selfDrawMode ?? 'plus-one';
@@ -1871,12 +1871,12 @@ function renderResult(state: GameState): void {
     ? (selfDrawMode === 'double'
       ? '胡数折算 · 自摸翻倍 ×2 → 每家付'
       : `胡数折算${r.selfDrawDuo ? ` · 自摸 +${r.selfDrawDuo} 子` : ''} → 每家付`)
-    : '胡数折算 · 点炮 ×2 → 放铳者付';
+    : '胡数折算 · 点炮 ×2 → 放炮者付';
   const duoLine = r.winType === 'self-draw'
     ? (selfDrawMode === 'double'
       ? `自摸翻倍 ×2 → <b>${r.totalDuo} 子 × 2 = ${r.settleDuo} 子</b>，每家付 ${r.settleDuo} 子`
       : `自摸 +${r.selfDrawDuo} 子 → 合计 <b>${r.settleDuo} 子</b>，每家付 ${r.settleDuo} 子`)
-    : `点炮 ×2 → 放铳者付 <b>${r.settleDuo * 2} 子</b>`;
+    : `点炮 ×2 → 放炮者付 <b>${r.settleDuo * 2} 子</b>`;
   const convertLine = `底牌 ${r.baseOil} 胡${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 胡` : ''} = ${r.totalOil} 胡 → 折算 <b>${r.totalDuo} 子</b>`;
 
   app.innerHTML = `

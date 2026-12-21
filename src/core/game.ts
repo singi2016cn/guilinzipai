@@ -495,7 +495,7 @@ function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'dis
     : { wakeCards: [], wakeOil: 0, wall, wakeRounds: [] };
   const totalOil = check.oil + wake.wakeOil;
   // 结算按「子」（桂林口径，即官方所称的舵）：胡数先折子（每 5 胡 = 1 子，逢 5 进 1，10 胡起胡对应 1 子）；
-  // 翻醒每张 +1 子（+5 胡）；自摸默认 +1 子、可开局配置为自摸翻倍（每家按总子数 ×2 付）；点炮由放铳者按双倍赔付
+  // 翻醒每张 +1 子（+5 胡）；自摸默认 +1 子、可开局配置为自摸翻倍（每家按总子数 ×2 付）；点炮由放炮者按双倍赔付
   const baseDuo = toDuo(check.oil);
   const wakeDuo = wake.wakeOil / 5;
   const totalDuo = toDuo(totalOil);
