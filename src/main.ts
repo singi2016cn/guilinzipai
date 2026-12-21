@@ -1508,6 +1508,7 @@ function render(state: GameState, events: { text: string }[]): void {
         </span>
         <span class="pill">牌墙 ${state.wall.length}</span>
         <div class="hud-right">
+          <button class="next-round-btn" id="next-round-btn" type="button" title="直接开始下一局：当前这局不结算，重新抽牌定庄接着打">下一局</button>
           <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="AI 推荐：高亮建议的动作与手牌（点击切换）">荐 ${aiHintOn ? '开' : '关'}</button>
           <button class="bug-report-btn" id="bug-report-btn" type="button" title="一键提交 Bug：自动附上本局日志、三家手牌与牌桌状态">报Bug</button>
           <a class="feedback-btn" href="${ISSUE_CHOOSE_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">反馈</a>
@@ -1708,6 +1709,8 @@ function bindUI(humanActions: Action[]): void {
   });
 
   document.getElementById('reveal-btn')?.addEventListener('click', dismissReveal);
+  // 打牌中直接开下一局：当前这局不结算（不归档），重新抽牌定庄后接着打
+  document.getElementById('next-round-btn')?.addEventListener('click', () => startRound());
   // 一键报 Bug（issue #3）：暂停倒计时并打开提交弹框
   document.getElementById('bug-report-btn')?.addEventListener('click', openBugModal);
   // AI 推荐开关：即时切换并持久化，重渲染当前局面（D-036）

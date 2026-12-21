@@ -178,6 +178,16 @@ body {
 .feedback-btn:hover { background: rgba(255,215,106,.22); color: var(--gold); border-color: rgba(255,215,106,.7); }
 .feedback-btn:active { transform: scale(.94); }
 .feedback-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* 打牌中直接开始下一局（本局不结算）：HUD 右侧，金色描边与旁边的灰色入口区分 */
+.next-round-btn {
+  background: rgba(255,215,106,.16); color: var(--gold);
+  border: 1px solid rgba(255,215,106,.55); border-radius: 99px;
+  padding: 3px 10px; font-size: 12px; font-weight: 600; font-family: sans-serif;
+  cursor: pointer; white-space: nowrap; transition: .12s;
+}
+.next-round-btn:hover { background: rgba(255,215,106,.3); }
+.next-round-btn:active { transform: scale(.94); }
+.next-round-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
 /* 当前出牌指示 + 倒计时 */
 .turn-pill {
