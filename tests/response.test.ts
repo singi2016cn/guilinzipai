@@ -258,4 +258,62 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     expect(g.state.players[2].melds[0].type).toBe('one-two-three');
     expect(g.state.players[2].melds[0].cards.some((c) => c.id === target.id)).toBe(true);
   });
+
+  // 问题 #2：摸到八、手里有七九时能吃成「小七小八小九」顺子
+  it('自摸吃：摸到八、手里有七九 → 可吃成顺子门子，吃后仍能打牌', () => {
+    const eight = mk('lower', 8, 9);
+    const seven = mk('lower', 7, 1);
+    const nine = mk('lower', 9, 1);
+    const state = craft([[seven, nine, ...loose(0)], loose(1), loose(2)], {
+      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: eight },
+    });
+    const acts = legalActions(state, 0);
+    const chi = acts.find((a) => a.type === 'chi');
+    expect(chi).toBeDefined();
+    expect(chi!.meldType).toBe('sequence');
+    expect(chi!.cardId).toBe(eight.id);
+    expect((chi!.cardIds ?? []).slice().sort()).toEqual([seven.id, nine.id].sort());
+    // 吃是可选的：打牌动作仍在
+    expect(acts.some((a) => a.type === 'discard')).toBe(true);
+
+    const r = applyAction(state, chi!);
+    expect(r.error).toBeUndefined();
+    const p0 = r.state.players[0];
+    expect(p0.melds).toHaveLength(1);
+    expect(p0.melds[0].type).toBe('sequence');
+    expect(p0.melds[0].cards.map((c) => c.id).sort())
+      .toEqual([seven.id, eight.id, nine.id].sort());
+    expect(p0.melds[0].claimedId).toBe(eight.id);
+    // 吃进的三张从手牌移除，其余保留
+    expect(p0.hand.some((c) => [seven.id, eight.id, nine.id].includes(c.id))).toBe(false);
+    // 自摸吃后回到自己的出牌阶段，仍可打牌
+    expect(r.state.phase).toBe('discard');
+    expect(r.state.currentSeat).toBe(0);
+    expect(r.state.lastDraw).toBeUndefined();
+    expect(legalActions(r.state, 0).some((a) => a.type === 'discard')).toBe(true);
+  });
+
+  it('自摸吃同样会触发下火：手里还有同牌面能成搭的组合一并亮出', () => {
+    const eight = mk('lower', 8, 9);
+    // 摸到小八；手里有小七小九可吃成七八九，另有一组「小八 大八 大八」大小搭（同牌面小八）
+    const big8a = mk('upper', 8, 1), big8b = mk('upper', 8, 2);
+    const another8 = mk('lower', 8, 1);
+    const seven = mk('lower', 7, 1), nine = mk('lower', 9, 1);
+    const state = craft(
+      [[seven, nine, another8, big8a, big8b, ...loose(0)], loose(1), loose(2)],
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: eight } },
+    );
+    const chi = legalActions(state, 0).find((a) => a.type === 'chi')!;
+    expect(chi).toBeDefined();
+    const r = applyAction(state, chi);
+    expect(r.error).toBeUndefined();
+    const melds = r.state.players[0].melds;
+    // 主门子（七八九顺子）+ 下火门子（小八 大八 大八）
+    expect(melds.length).toBeGreaterThanOrEqual(2);
+    expect(melds.some((m) => m.type === 'sequence')).toBe(true);
+    expect(melds.some((m) => m.xiahuo === true && m.cards.some((c) => c.id === another8.id))).toBe(true);
+    // 下火用到的牌也全部从手牌移除
+    const usedIds = new Set(melds.flatMap((m) => m.cards.map((c) => c.id)));
+    expect(r.state.players[0].hand.some((c) => usedIds.has(c.id))).toBe(false);
+  });
 });

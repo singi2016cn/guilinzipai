@@ -774,14 +774,15 @@ function render(state: GameState, events: { text: string }[]): void {
   const myDrawn = state.lastDraw?.seat === me && myPlayer.hand.some((c) => c.id === state.lastDraw!.card.id)
     ? state.lastDraw.card
     : undefined;
-  // 摸牌后能直接做的操作（自摸胡 / 扫 / 扫穿 / 开舵），用于门子区与提示
+  // 摸牌后能直接做的操作（自摸胡 / 扫 / 扫穿 / 开舵 / 自摸吃），用于门子区与提示
   const drawOps = myDrawn
     ? humanActions.filter((a) =>
-        (a.type === 'hu' || a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo')
+        (a.type === 'hu' || a.type === 'kan' || a.type === 'saochuan'
+          || a.type === 'kaiduo' || a.type === 'chi')
         && a.cardId === myDrawn.id)
     : [];
-  const DRAW_OP_LABEL: Record<string, string> = { hu: '可胡', kan: '可扫', saochuan: '可扫穿', kaiduo: '可开舵' };
-  const DRAW_OP_BTN: Record<string, string> = { hu: '胡', kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
+  const DRAW_OP_LABEL: Record<string, string> = { hu: '可胡', kan: '可扫', saochuan: '可扫穿', kaiduo: '可开舵', chi: '可吃' };
+  const DRAW_OP_BTN: Record<string, string> = { hu: '胡', kan: '扫', saochuan: '扫穿', kaiduo: '开舵', chi: '吃' };
   // 强制门子（扫 / 扫穿 / 开舵）：能做就必须做，不能打牌、不能碰
   const MELD_BTN: Record<string, string> = { kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
   const forcedMeld = meldAction && !canHu && state.phase === 'discard' ? meldAction : null;
@@ -895,8 +896,8 @@ function render(state: GameState, events: { text: string }[]): void {
     </div>`;
   };
 
-  // 动作条显示条件：响应阶段有可做的动作，或自己出牌阶段可胡/可扫（普通出牌直接点手牌）
-  const showActionBar = !pendingReveal && (mustRespond || (isMyTurn && (canHu || !!meldAction)));
+  // 动作条显示条件：响应阶段有可做的动作，或自己出牌阶段可胡/可扫/可自摸吃（普通出牌直接点手牌）
+  const showActionBar = !pendingReveal && (mustRespond || (isMyTurn && (canHu || canChi || !!meldAction)));
   const chiActions = humanActions.filter((a) => a.type === 'chi');
 
   // 可碰/吃/扫/扫穿时，把手牌里会用到的那几张标出来：
@@ -1045,7 +1046,10 @@ function render(state: GameState, events: { text: string }[]): void {
         const handCards = (a.cardIds ?? [])
           .map((id) => myPlayer.hand.find((c) => c.id === id))
           .filter((c): c is Card => !!c);
-        const cards = state.lastDiscard ? sortHand([state.lastDiscard.card, ...handCards]) : handCards;
+        // 响应阶段吃的是上家弃牌；自摸阶段吃的是刚摸到的牌，摸牌已并入手牌，用 action.cardId 取
+        const trigger = state.lastDiscard?.card
+          ?? state.players[me].hand.find((c) => c.id === a.cardId);
+        const cards = trigger ? sortHand([trigger, ...handCards]) : handCards;
         const face = cards.map((c) => cardLabel(c)).join('');
         const isRec = recBtn('chi', i);
         actionHTML += `<button class="secondary chi-opt${isRec ? ' rec' : ''}" data-chi="${i}" data-hi="chi${i}">吃·${face}${isRec ? recTag : ''}</button>`;

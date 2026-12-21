@@ -279,6 +279,19 @@ export function legalActions(state: GameState, seat: number): Action[] {
     if (forced) actions.push(forced);
     // 有胡或有强制门子时都不给打牌选项（强制门子成立就不能把这张牌打出去让别人碰）
     if (actions.length) return actions;
+    // 自摸吃（问题 #2）：自己刚摸到的牌 + 手里另外两张能成顺子 / 一二三 / 二七十 / 大小搭时，
+    // 可以把这三张亮成门子（与吃上家弃牌用同一套 chiOptions，只是牌来自自己的摸牌）。
+    // 吃是可选动作，与打牌并存：玩家可选择吃不打，也可选择打牌不吃。
+    if (drawn) {
+      const others = player.hand.filter((c) => c.id !== drawn.id);
+      for (const m of chiOptions(others, drawn)) {
+        actions.push({
+          type: 'chi', seat, cardId: drawn.id,
+          cardIds: m.cards.filter((c) => c.id !== drawn.id).map((c) => c.id),
+          meldType: m.type,
+        });
+      }
+    }
     // 打牌：同牌 ≥3 张的组不可拆开（D-030），这一组不能单独打出去
     const locked = lockedCardIds(player.hand);
     for (const card of player.hand) {
@@ -590,38 +603,57 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         return commitClaim(next, action, meld, target, xiahuoMelds, consumed);
       }
 
-      // 自摸阶段：扫/坎/扫穿/开舵，牌来自手牌（含刚摸的牌）；
+      // 自摸阶段：吃（摸牌成顺子）/ 扫 / 坎 / 扫穿 / 开舵，牌来自手牌（含刚摸的牌）；
       // 门子区已有同牌面的门子时，把摸到的这张接上去：盖的（扫）接盖成扫穿，亮的（碰）接亮成开舵
       const target = hand.find((c) => c.id === action.cardId)
         ?? state.lastDraw?.card
         ?? hand[hand.length - 1];
-      const count = action.type === 'saochuan' || action.type === 'kaiduo' ? 4 : 3;
-      const same = hand.filter((c) => sameCard(c, target));
-      const sameMeld = sameFaceMeld(state.players[action.seat].melds, target);
-      if (sameMeld) {
-        meld = {
-          type: typeMap[action.type],
-          cards: sortHand([...sameMeld.cards, target]),
-          concealed: sameMeld.concealed,
-          claimedId: target.id,
-        };
-        consumed = sameMeld;
+      if (action.type === 'chi') {
+        // 自摸吃（问题 #2）：刚摸到的牌 + 手里两张牌成顺子 / 一二三 / 二七十 / 大小搭
+        const cards = [target, ...(action.cardIds ?? []).map((id) => hand.find((c) => c.id === id)!)];
+        const opt = identifyMelds(cards).find((m) => m.type === action.meldType)!;
+        meld = { type: opt.type, cards: sortHand(opt.cards), concealed: false, claimedId: target.id };
+        // 下火：与响应吃一致，手里其余同牌面的牌若还能组成吃的牌型，一并亮到门子区
+        const rest = removeCards(hand, opt.cards.map((c) => c.id));
+        xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => {
+          const claimed = m.cards.find((c) => sameCard(c, target));
+          return {
+            type: m.type,
+            cards: sortHand(m.cards),
+            concealed: false,
+            xiahuo: true,
+            ...(claimed ? { claimedId: claimed.id } : {}),
+          };
+        });
       } else {
-        meld = {
-          type: typeMap[action.type],
-          cards: same.slice(0, count),
-          concealed: action.type === 'kan' || action.type === 'saochuan',
-          claimedId: target.id,
-        };
+        const count = action.type === 'saochuan' || action.type === 'kaiduo' ? 4 : 3;
+        const same = hand.filter((c) => sameCard(c, target));
+        const sameMeld = sameFaceMeld(state.players[action.seat].melds, target);
+        if (sameMeld) {
+          meld = {
+            type: typeMap[action.type],
+            cards: sortHand([...sameMeld.cards, target]),
+            concealed: sameMeld.concealed,
+            claimedId: target.id,
+          };
+          consumed = sameMeld;
+        } else {
+          meld = {
+            type: typeMap[action.type],
+            cards: same.slice(0, count),
+            concealed: action.type === 'kan' || action.type === 'saochuan',
+            claimedId: target.id,
+          };
+        }
       }
-      // 自摸成门子后仍需打一张牌，回到 discard 阶段（不换人）
-      const usedIds = new Set(meld.cards.map((c) => c.id));
+      // 自摸成门子后仍需打一张牌，回到 discard 阶段（不换人）；下火门子一并从手牌移除并亮出
+      const usedIds = new Set([meld, ...xiahuoMelds].flatMap((m) => m.cards.map((c) => c.id)));
       const players = next.players.map((p) =>
         p.seat === action.seat
           ? {
               ...p,
               hand: sortHand(hand.filter((c) => !usedIds.has(c.id))),
-              melds: [...p.melds.filter((m) => m !== consumed), meld],
+              melds: [...p.melds.filter((m) => m !== consumed), meld, ...xiahuoMelds],
             }
           : p,
       );
@@ -633,7 +665,8 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         currentSeat: action.seat,
         passedSeats: [],
       };
-      const meldEvent = { type: action.type, seat: action.seat, text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}` };
+      const xiahuoText = xiahuoMelds.length ? ` · 下火 ${xiahuoMelds.length} 组` : '';
+      const meldEvent = { type: action.type, seat: action.seat, text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}` };
       // 重舵免弃牌：自摸门子动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
       if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
         const advanced = skipToNextDraw(nextState, action.seat);
