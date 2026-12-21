@@ -440,6 +440,68 @@ function currentTutStep(): TutorialStep | null {
 
 // ===== 一键报 Bug（issue #3）：收集报告 + 自动建单 =====
 
+// 局面快照：用 Canvas 把牌桌关键状态画成 PNG，放进剪贴板由用户自己决定是否贴到 Issue
+async function captureScreenshot(): Promise<Blob | null> {
+  if (!game) return null;
+  try {
+    const state = game.state;
+    const me = game.humanSeat();
+    const W = 900, pad = 20, rowH = 96, headerH = 92;
+    const myHand = sortHand(state.players[me].hand);
+    const handRows = Math.max(1, Math.ceil(myHand.length / 20));
+    const H = headerH + state.players.length * (rowH + 10) + handRows * 30 + 96;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#0d5c44';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('跑胡子 · Bug 局面快照', pad, 38);
+    ctx.font = '15px sans-serif';
+    ctx.fillStyle = '#cfe9dd';
+    ctx.fillText(`第 ${state.round} 局 · 阶段 ${state.phase} · 种子 ${state.config.seed} · ${new Date().toLocaleString()}`, pad, 66);
+    let y = headerH;
+    for (const p of state.players) {
+      const rel = relSeatName(p.seat, me, state.config.playerCount);
+      ctx.fillStyle = 'rgba(255,255,255,.12)';
+      ctx.fillRect(pad, y, W - pad * 2, rowH);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`${rel} · 座位${p.seat}${p.isDealer ? ' · 庄' : ''} · 桌上油 ${sumOil(p.melds)}`, pad + 12, y + 24);
+      ctx.font = '13px sans-serif';
+      ctx.fillStyle = '#f6efd9';
+      ctx.fillText(`手牌：${sortHand(p.hand).map(cardLabel).join(' ') || '（空）'}`, pad + 12, y + 50);
+      ctx.fillStyle = '#bfe3d2';
+      ctx.font = '12px sans-serif';
+      const melds = p.melds.map((m) => `${MELD_LABELS[m.type] ?? m.type}(${m.cards.map(cardLabel).join('')})`).join('  ');
+      ctx.fillText(`门子：${melds || '无'}`, pad + 12, y + 74);
+      y += rowH + 10;
+    }
+    ctx.fillStyle = '#cfe9dd';
+    ctx.font = '14px sans-serif';
+    ctx.fillText(`牌墙剩余 ${state.wall.length} 张 · 出牌区 ${state.discards.length} 张 · 刚摸 ${state.lastDraw ? cardLabel(state.lastDraw.card) : '无'} · 末弃 ${state.lastDiscard ? cardLabel(state.lastDiscard.card) : '无'}`, pad, y + 20);
+    return await new Promise<Blob | null>((resolve) => {
+      try { canvas.toBlob((b) => resolve(b), 'image/png'); } catch { resolve(null); }
+    });
+  } catch {
+    return null;
+  }
+}
+
+// 把快照写进系统剪贴板；不支持或未授权时返回 false（不下载、不阻断提交）
+async function copyShotToClipboard(blob: Blob): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false;
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function currentBugEnv(): BugEnv {
   return {
     userAgent: navigator.userAgent,
@@ -461,7 +523,7 @@ function openBugModal(): void {
         <h2>一键报 Bug</h2>
         <button class="bug-modal-close" id="bug-close" type="button" aria-label="关闭">×</button>
       </div>
-      <p class="bug-modal-tip">系统会自动附上：本局全部操作记录、三家当前手牌与门子、按种子复原的开局手牌、牌桌状态与设备环境。描述可留空，直接提交。</p>
+      <p class="bug-modal-tip">系统会自动收集：本局全部操作记录、三家当前手牌与门子、按种子复原的开局手牌、牌桌状态与设备环境；局面截图会复制到剪贴板，是否贴到 Issue 由你决定。描述可留空，直接提交。</p>
       <textarea id="bug-desc" class="bug-desc" rows="4" placeholder="简单描述你遇到的问题（可留空）…"></textarea>
       <div class="bug-modal-actions">
         <button class="btn-primary" id="bug-submit" type="button">${GITHUB_BUG_TOKEN ? '提交 Bug' : '提交并打开发布页'}</button>
@@ -483,6 +545,9 @@ function openBugModal(): void {
     // 在用户点击的同步上下文里先开窗口，避免异步后被浏览器拦截弹窗（仅预填流程需要）
     const prefillWindow = window.open('about:blank', '_blank');
     const desc = (document.getElementById('bug-desc') as HTMLTextAreaElement).value;
+    const shot = await captureScreenshot();
+    // 截图只放剪贴板：贴不贴到 Issue 由用户自己决定（不下载文件）
+    const shotCopied = shot ? await copyShotToClipboard(shot) : false;
     const report = collectBugReport(game!.state, game!.humanSeat(), currentBugEnv(), desc);
 
     // 优先用内置 token 直接创建 Issue（正文走 POST，不受 URL 长度限制）；失败时退回预填发布页
@@ -494,7 +559,7 @@ function openBugModal(): void {
         openIssueWindow(prefillWindow, created.url);
         showBugDone({
           mode: 'created', issueUrl: created.url, issueNumber: created.number,
-          omittedSteps: 0, totalSteps: report.steps.length,
+          omittedSteps: 0, totalSteps: report.steps.length, shotCopied,
         });
         return;
       }
@@ -514,7 +579,7 @@ function openBugModal(): void {
     }
     showBugDone({
       mode: 'prefill', issueUrl, omittedSteps, totalSteps: report.steps.length,
-      apiFailed: Boolean(GITHUB_BUG_TOKEN),
+      apiFailed: Boolean(GITHUB_BUG_TOKEN), shotCopied,
     });
   };
 }
@@ -555,13 +620,14 @@ async function postBugReport(report: BugReport): Promise<{ url: string; number?:
   }
 }
 
-// 提交后的回执：说明 Issue 状态与被省略的操作记录（若有）
+// 提交后的回执：说明 Issue 状态、截图是否在剪贴板与被省略的操作记录（若有）
 function showBugDone(p: {
   mode: 'created' | 'prefill';
   issueUrl: string;
   issueNumber?: number;
   omittedSteps: number;
   totalSteps: number;
+  shotCopied?: boolean;
   apiFailed?: boolean;
 }): void {
   const box = document.querySelector<HTMLElement>('#bug-modal .bug-modal');
@@ -575,6 +641,9 @@ function showBugDone(p: {
     </div>
     <ul class="bug-done-list">
       <li>本局操作记录、三家手牌与门子、开局手牌、牌桌状态已写入 Issue 正文</li>
+      <li>${p.shotCopied
+        ? '局面截图已复制到剪贴板，需要的话在 Issue 编辑框按 ⌘V / Ctrl+V 粘贴，不贴也可以'
+        : '局面截图未能复制到剪贴板，如需附上请手动截图'}</li>
       <li>${created ? '已打开 Issue 页面，可直接编辑描述后保存' : '已打开 GitHub 发布页并预填标题与正文，点「Submit new issue」完成提交'}</li>
     </ul>
     ${p.apiFailed ? '<p class="bug-modal-note bug-warn">自动提交未成功（网络异常、token 失效或权限不足），已改为预填发布页。</p>' : ''}
