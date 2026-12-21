@@ -123,6 +123,16 @@ export function identifyMelds(cards: Card[]): MeldOption[] {
   return out;
 }
 
+// 吃进 target 后，手里与 target 同牌面的牌必须能靠下火一并亮到门子区（D-048）。
+// 这些牌下火不出去时只能留在手上、接着就得打一张同牌——「吃一张同牌、又打一张同牌」，
+// 等于白折腾，这种吃法不给（issue #8）。
+function leavesDeadSameFace(rest: Card[], target: Card): boolean {
+  const same = rest.filter((c) => sameCard(c, target));
+  if (same.length === 0) return false;
+  const used = new Set(findXiaohuoMelds(rest, target).flatMap((m) => m.cards.map((c) => c.id)));
+  return same.some((c) => !used.has(c.id));
+}
+
 // 给定手牌，找出能加入指定牌形成的所有吃法（3 张门子）
 export function chiOptions(hand: Card[], target: Card): MeldOption[] {
   const options: MeldOption[] = [];
@@ -146,7 +156,11 @@ export function chiOptions(hand: Card[], target: Card): MeldOption[] {
       if (seen.has(key)) continue;
       seen.add(key);
       // 确认目标牌确实参与了门子
-      if (m.cards.some((c) => c.id === target.id)) options.push(m);
+      if (!m.cards.some((c) => c.id === target.id)) continue;
+      // 吃进来后手里同牌面的牌下火不出去 → 不给这个吃法（D-048）
+      const usedIds = new Set(m.cards.map((c) => c.id));
+      if (leavesDeadSameFace(pool.filter((c) => !usedIds.has(c.id)), target)) continue;
+      options.push(m);
     }
   }
   return options;

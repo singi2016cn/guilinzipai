@@ -192,20 +192,26 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     expect(p0.hand.map((c) => c.id).sort()).toEqual([...handPairs, ...rest].map((c) => c.id).sort());
   });
 
-  it('手里剩余的同牌面牌凑不成吃的牌型时，照常可以吃且不下火', () => {
+  it('手里剩余的同牌面牌下火不出去时，不给这个吃法（不能吃一张同牌、又打一张同牌）', () => {
     const target = mk('lower', 4, 4);
     const eatenHand = [mk('lower', 5, 1), mk('lower', 6, 1)];
     const lone = mk('lower', 4, 1);
     const rest = fillers();
     const state = chiState([...eatenHand, lone, ...rest], target);
-    const chi = legalActions(state, 0).find((a) => a.type === 'chi' && a.meldType === 'sequence');
-    expect(chi).toBeDefined();
-    const res = applyAction(state, chi!);
-    expect(res.error).toBeUndefined();
-    const p0 = res.state.players[0];
-    expect(p0.melds).toHaveLength(1);
-    expect(p0.hand.some((c) => c.id === lone.id)).toBe(true);
-    expect(res.events[0].text).not.toContain('下火');
+    // 吃小四后手里还剩一张小四，凑不成任何吃的牌型 → 这个吃法不给（D-048）
+    expect(legalActions(state, 0).some((a) => a.type === 'chi')).toBe(false);
+  });
+
+  it('手上已有大写一二三时，再来一个大一不给吃（issue #8）', () => {
+    const target = mk('upper', 1, 4);
+    const hand = [
+      mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+      mk('lower', 5, 1), mk('lower', 6, 1), mk('lower', 7, 1),
+      mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 9, 3),
+    ];
+    const state = chiState(hand, target);
+    // 吃大一要用贰叁，手里那张大一既用不上也下火不出去 → 只能「吃大一又打大一」，不给吃
+    expect(legalActions(state, 0).some((a) => a.type === 'chi')).toBe(false);
   });
 
   it('下火的一二三也按门子计油（小字 3 油）', () => {
