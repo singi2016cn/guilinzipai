@@ -761,6 +761,20 @@ body {
 .bug-modal-actions { display: flex; gap: 8px; margin-top: 14px; }
 .bug-modal-actions .btn-primary { flex: 1; }
 .bug-modal-note { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 12px; }
+/* 提交后的回执：说明已下载的截图 / 日志与省略提示 */
+.bug-done-list { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.9; color: var(--ink); }
+.bug-done-list li { list-style: disc; }
+.bug-warn { color: #b3261e; font-weight: 600; }
+.bug-done-link { flex: 1; display: flex; align-items: center; justify-content: center;
+  background: var(--accent); color: #fff; border-radius: 10px; padding: 10px 14px;
+  font-size: 14px; font-weight: 600; text-decoration: none; }
+.bug-done-link:hover { filter: brightness(1.1); }
+/* 结算页的一键报 Bug 入口（与 .feedback-links a 视觉一致） */
+.feedback-links .bug-link { background: none; border: none; padding: 0; font: inherit;
+  font-weight: 600; color: var(--accent); cursor: pointer; white-space: nowrap;
+  border-bottom: 1px solid transparent; }
+.feedback-links .bug-link:hover { border-bottom-color: var(--accent); }
+.feedback-links .bug-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ===== 历史记录（issue #1）===== */
 .setup-secondary { display: flex; gap: 8px; }

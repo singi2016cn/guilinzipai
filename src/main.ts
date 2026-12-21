@@ -18,7 +18,7 @@ import {
   relSeatName, actionLines, formatLog, formatMarkdown, type RoundRecord,
 } from './game/history';
 import {
-  collectBugReport, buildIssueUrl, formatBugReportText, type BugEnv,
+  collectBugReport, buildIssueUrlResult, formatBugReportText, type BugEnv,
 } from './game/bugReport';
 
 const app = document.getElementById('app')!;
@@ -562,20 +562,53 @@ function openBugModal(): void {
     const newWindow = window.open('about:blank', '_blank');
     const desc = (document.getElementById('bug-desc') as HTMLTextAreaElement).value;
     const shot = await captureScreenshot();
-    if (shot) downloadBlob(`跑胡子-bug截图-${Date.now()}.png`, shot);
+    const stamp = Date.now();
+    if (shot) downloadBlob(`跑胡子-bug截图-${stamp}.png`, shot);
     const report = collectBugReport(game!.state, game!.humanSeat(), currentBugEnv(), desc, !!shot);
     // 纯文本备份也下载一份，便于贴到任意反馈渠道
-    downloadText(`跑胡子-bug报告-${Date.now()}.txt`, formatBugReportText(report), 'text/plain;charset=utf-8');
-    close();
-    const issueUrl = buildIssueUrl(report);
+    downloadText(`跑胡子-bug报告-${stamp}.txt`, formatBugReportText(report), 'text/plain;charset=utf-8');
+    // 长对局的操作记录会把 URL 撑到 8KB 以上（GitHub 直接 414）：自动省略较早记录并告知
+    const { url: issueUrl, omittedSteps } = buildIssueUrlResult(report);
+    let opened = false;
     if (newWindow) {
-      try { newWindow.location.href = issueUrl; } catch { window.open(issueUrl, '_blank', 'noopener,noreferrer'); }
-    } else {
+      try { newWindow.location.href = issueUrl; opened = true; } catch { /* 交给下方降级 */ }
+    }
+    if (!opened) {
       // 弹窗被拦截时降级：复制 URL 到剪贴板并提示
       try { void navigator.clipboard?.writeText(issueUrl); } catch { /* 忽略 */ }
       window.location.href = issueUrl;
+      return;
     }
+    showBugDone({ issueUrl, omittedSteps, totalSteps: report.steps.length, hasScreenshot: !!shot });
   };
+}
+
+// 提交后的回执：说明哪些内容已经收集，以及被省略的操作记录（若有）
+function showBugDone(p: { issueUrl: string; omittedSteps: number; totalSteps: number; hasScreenshot: boolean }): void {
+  const box = document.querySelector<HTMLElement>('#bug-modal .bug-modal');
+  if (!box) return;
+  const kept = p.totalSteps - p.omittedSteps;
+  box.innerHTML = `
+    <div class="bug-modal-head">
+      <h2>报告已生成</h2>
+      <button class="bug-modal-close" id="bug-close" type="button" aria-label="关闭">×</button>
+    </div>
+    <ul class="bug-done-list">
+      <li>${p.hasScreenshot ? '局面截图已下载到本机，发布时拖进 Issue 即可' : '截图未能生成，可在发布页手动补充'}</li>
+      <li>完整操作日志已下载为 .txt 备份</li>
+      <li>已打开 GitHub 发布页并预填标题与正文，点「Submit new issue」完成提交</li>
+    </ul>
+    ${p.omittedSteps > 0
+      ? `<p class="bug-modal-note bug-warn">本局共 ${p.totalSteps} 步操作，发布页只预填最近 ${kept} 步；完整日志在下载的 .txt 里，可整段粘进 Issue。</p>`
+      : ''}
+    <p class="bug-modal-note">描述不填也能直接提交；发布页若被浏览器拦截，可点下面按钮重开。</p>
+    <div class="bug-modal-actions">
+      <a class="bug-done-link" href="${p.issueUrl}" target="_blank" rel="noopener noreferrer">再次打开发布页</a>
+      <button class="btn-primary btn-ghost" id="bug-done-close" type="button">完成</button>
+    </div>`;
+  const close = () => document.getElementById('bug-modal')?.remove();
+  document.getElementById('bug-close')!.onclick = close;
+  document.getElementById('bug-done-close')!.onclick = close;
 }
 
 // ===== 历史记录（issue #1）：列表 / 单局详情 / 导出 =====
@@ -1788,13 +1821,15 @@ function renderResult(state: GameState): void {
       <div class="feedback-links">
         <span>这局有想法或发现问题？</span>
         <a href="${ISSUE_IDEA_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">💡 提个建议</a>
-        <a href="${ISSUE_BUG_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 记录遇到的 Bug">🐛 报个 Bug</a>
+        <button class="bug-link" id="result-bug-btn" type="button" title="一键提交 Bug：自动附上本局截图与操作记录">🐛 一键报Bug</button>
       </div>
     </div></div>`;
   document.getElementById('again-btn')!.onclick = () => {
     startRound();
   };
   document.getElementById('menu-btn')!.onclick = showSetup;
+  // 结算页也能一键报 Bug：此时局面已归档，截图与日志仍取自本局终局状态
+  document.getElementById('result-bug-btn')?.addEventListener('click', openBugModal);
 }
 
 

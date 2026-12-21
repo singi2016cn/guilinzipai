@@ -3,7 +3,7 @@ import type { GameState } from '../src/core/types';
 import { createGame } from '../src/core/game';
 import {
   collectBugReport, formatBugReportMarkdown, formatBugReportText,
-  buildIssueUrl, type BugEnv,
+  buildIssueUrl, buildIssueUrlResult, MAX_ISSUE_URL_LENGTH, type BugEnv,
 } from '../src/game/bugReport';
 
 const env: BugEnv = {
@@ -93,5 +93,43 @@ describe('Bug 报告：预填 URL', () => {
   it('描述为空时标题使用默认文案', () => {
     const r = collectBugReport(stateWith(), 0, env, '', false);
     expect(decodeURIComponent(buildIssueUrl(r))).toContain('[Bug] 对局中发现问题（第 3 局）');
+  });
+});
+
+describe('Bug 报告：长日志降级', () => {
+  // 一整局可能上百步，编码后会把 URL 撑到 GitHub 拒绝的长度
+  const longLog = Array.from({ length: 300 }, (_, i) => ({ type: 'discard' as const, seat: i % 3, cardId: 'L1-1' }));
+
+  it('短日志不截断，与 buildIssueUrl 一致', () => {
+    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '', true);
+    const res = buildIssueUrlResult(r);
+    expect(res.truncated).toBe(false);
+    expect(res.omittedSteps).toBe(0);
+    expect(res.url).toBe(buildIssueUrl(r));
+  });
+
+  it('超长日志自动省略较早记录，URL 不超过上限', () => {
+    const r = collectBugReport(stateWith({ log: longLog }), 0, env, '', true);
+    const res = buildIssueUrlResult(r);
+    expect(res.truncated).toBe(true);
+    expect(res.omittedSteps).toBeGreaterThan(0);
+    expect(res.omittedSteps).toBeLessThan(300);
+    expect(res.url.length).toBeLessThanOrEqual(MAX_ISSUE_URL_LENGTH);
+    const decoded = decodeURIComponent(res.url);
+    expect(decoded).toContain('完整日志已随报告下载');
+    // 保留的是最近的操作：只要还留着步骤，末步就必须在
+    if (res.omittedSteps < 300) {
+      expect(decoded).toContain('只列出最近');
+      expect(decoded).toContain('300.');
+    }
+  });
+
+  it('formatBugReportMarkdown 可按步数截断并标注省略', () => {
+    const r = collectBugReport(stateWith({ log: longLog }), 0, env, '', true);
+    const md = formatBugReportMarkdown(r, 2);
+    expect(md).toContain('操作记录共 300 步，此处只列出最近 2 步');
+    expect(md).toContain('299.');
+    expect(md).toContain('300.');
+    expect(md).not.toContain('001.');
   });
 });

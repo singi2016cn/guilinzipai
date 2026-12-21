@@ -90,8 +90,12 @@ function configLine(r: BugReport): string {
   return `${r.config.playerCount} 人局 / 起胡 ${r.config.oilThreshold} 油 / ${wake} / ${self}`;
 }
 
-// 报告正文（Markdown）：既便于人读，也便于 AI 分析
-export function formatBugReportMarkdown(r: BugReport): string {
+// 报告正文（Markdown）：既便于人读，也便于 AI 分析。
+// maxSteps 用于控制预填 URL 长度：只保留最近若干步，并标注被省略的步数。
+export function formatBugReportMarkdown(r: BugReport, maxSteps?: number): string {
+  const keep = maxSteps === undefined ? r.steps.length : Math.min(maxSteps, r.steps.length);
+  const shown = keep > 0 ? r.steps.slice(r.steps.length - keep) : [];
+  const omitted = r.steps.length - shown.length;
   const out: string[] = [
     '## 问题描述',
     '',
@@ -117,8 +121,11 @@ export function formatBugReportMarkdown(r: BugReport): string {
     '',
     '### 本局操作记录',
     '',
+    ...(omitted > 0
+      ? [`> 操作记录共 ${r.steps.length} 步，此处只列出最近 ${shown.length} 步；完整日志已随报告下载为 .txt，可直接粘贴补充。`, '']
+      : []),
     '```text',
-    ...(r.steps.length ? r.steps : ['（暂无操作）']),
+    ...(shown.length ? shown : [r.steps.length ? '（操作记录较长，此处已省略，见随报告下载的 .txt）' : '（暂无操作）']),
     '```',
     '',
   ];
@@ -145,10 +152,36 @@ export function formatBugReportText(r: BugReport): string {
 
 const REPO_ISSUE_NEW = 'https://github.com/singi2016cn/guilinzipai/issues/new';
 
+// GitHub 预填 URL 的长度上限：浏览器与 GitHub 侧约 8KB 就会截断甚至直接 414，这里留出余量
+export const MAX_ISSUE_URL_LENGTH = 7000;
+
+export interface IssueUrlResult {
+  url: string;
+  truncated: boolean;   // 是否因超长省略了较早的操作记录
+  omittedSteps: number; // 被省略的步数
+}
+
 // 生成 GitHub 新建 Issue 的预填 URL（lib 由 GitHub 侧解析，本模块只做编码）
 export function buildIssueUrl(r: BugReport): string {
+  return buildIssueUrlResult(r).url;
+}
+
+// 超长时逐级省略较早的操作记录，保证发布页能正常打开（完整日志由 UI 侧下载备份）
+export function buildIssueUrlResult(r: BugReport, maxUrlLength = MAX_ISSUE_URL_LENGTH): IssueUrlResult {
+  const plans: (number | undefined)[] = [undefined, 60, 30, 15, 0];
+  let fallback: IssueUrlResult | null = null;
+  for (const maxSteps of plans) {
+    const url = issueUrl(r, formatBugReportMarkdown(r, maxSteps));
+    const omittedSteps = maxSteps === undefined ? 0 : Math.max(0, r.steps.length - maxSteps);
+    const result: IssueUrlResult = { url, truncated: omittedSteps > 0, omittedSteps };
+    fallback = result;
+    if (url.length <= maxUrlLength) return result;
+  }
+  return fallback!;
+}
+
+function issueUrl(r: BugReport, body: string): string {
   const snippet = r.description ? r.description.replace(/\s+/g, ' ').slice(0, 24) : '对局中发现问题';
   const title = `[Bug] ${snippet}（第 ${r.round} 局）`;
-  const body = formatBugReportMarkdown(r);
   return `${REPO_ISSUE_NEW}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}&labels=bug`;
 }
