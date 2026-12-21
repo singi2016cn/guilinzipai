@@ -743,6 +743,25 @@ body {
 .reveal-result { font-size: 14px; color: #1f2937; margin-bottom: 6px; }
 .reveal-panel .btn-primary { margin-top: 10px; }
 
+/* ===== 一键报 Bug（issue #3）===== */
+.bug-report-btn { background: #b3261e; color: #fff; border: none; border-radius: 8px;
+  padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.bug-report-btn:hover { background: #d32f2f; }
+.bug-modal-mask { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.5);
+  display: flex; align-items: center; justify-content: center; padding: 16px; }
+.bug-modal { width: min(440px, 100%); background: var(--panel); border-radius: 16px; padding: 20px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.bug-modal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.bug-modal-head h2 { font-size: 18px; color: var(--accent); }
+.bug-modal-close { background: none; border: none; font-size: 24px; line-height: 1; color: var(--muted); cursor: pointer; }
+.bug-modal-tip { font-size: 13px; color: var(--muted); line-height: 1.6; margin-bottom: 12px; }
+.bug-desc { width: 100%; border: 1px solid var(--card-edge); border-radius: 10px; padding: 10px;
+  font-size: 14px; font-family: inherit; resize: vertical; color: var(--ink); background: #fff; }
+.bug-desc:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bug-modal-actions { display: flex; gap: 8px; margin-top: 14px; }
+.bug-modal-actions .btn-primary { flex: 1; }
+.bug-modal-note { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 12px; }
+
 /* ===== 历史记录（issue #1）===== */
 .setup-secondary { display: flex; gap: 8px; }
 .setup-secondary > .tutorial-entry { flex: 1; }

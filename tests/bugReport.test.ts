@@ -1,0 +1,97 @@
+import { describe, it, expect } from 'vitest';
+import type { GameState } from '../src/core/types';
+import { createGame } from '../src/core/game';
+import {
+  collectBugReport, formatBugReportMarkdown, formatBugReportText,
+  buildIssueUrl, type BugEnv,
+} from '../src/game/bugReport';
+
+const env: BugEnv = {
+  userAgent: 'Mozilla/5.0 (Test)',
+  viewport: '390x844',
+  dpr: 2,
+  now: new Date('2026-12-21T12:00:00Z').getTime(),
+};
+
+function stateWith(over: Partial<GameState> = {}): GameState {
+  const s = createGame({ seed: 999, playerCount: 3, oilThreshold: 10, wakeMode: 'up-down', selfDrawMode: 'double' });
+  return { ...s, round: 3, phase: 'discard', ...over };
+}
+
+describe('Bug 报告：上下文收集', () => {
+  it('收集配置、阶段、操作记录、各家概况', () => {
+    const s = stateWith({
+      log: [
+        { type: 'draw', seat: 0 },
+        { type: 'discard', seat: 0, cardId: 'L1-1' },
+        { type: 'chi', seat: 1, cardId: 'L8-1', cardIds: ['L7-1', 'L9-1'], meldType: 'sequence' },
+      ],
+    });
+    const r = collectBugReport(s, 0, env, '  出牌后卡住了  ', true);
+    expect(r.description).toBe('出牌后卡住了');
+    expect(r.seed).toBe(999);
+    expect(r.round).toBe(3);
+    expect(r.phase).toBe('出牌');
+    expect(r.config.playerCount).toBe(3);
+    expect(r.config.selfDrawMode).toBe('double');
+    expect(r.steps).toHaveLength(3);
+    expect(r.steps[2]).toContain('吃 七八九（顺子）');
+    expect(r.steps[2]).toContain('下家');
+    expect(r.seats).toHaveLength(3);
+    expect(r.seats[0].name).toBe('我');
+    expect(r.hasScreenshot).toBe(true);
+  });
+
+  it('描述可留空', () => {
+    const r = collectBugReport(stateWith(), 0, env, '   ', false);
+    expect(r.description).toBe('');
+    expect(r.hasScreenshot).toBe(false);
+  });
+});
+
+describe('Bug 报告：格式化', () => {
+  it('Markdown 含问题描述、环境、对局状态、操作记录与截图提示', () => {
+    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '测试bug', true);
+    const md = formatBugReportMarkdown(r);
+    expect(md).toContain('## 问题描述');
+    expect(md).toContain('测试bug');
+    expect(md).toContain('390x844');
+    expect(md).toContain('会话局号：3');
+    expect(md).toContain('出牌');
+    expect(md).toContain('| 0 | 我 |');
+    expect(md).toContain('001. 我 打出 一');
+    expect(md).toContain('截图已随报告下载');
+  });
+
+  it('截图失败时提示手动补充', () => {
+    const r = collectBugReport(stateWith(), 0, env, '', false);
+    expect(formatBugReportMarkdown(r)).toContain('截图未能自动生成');
+  });
+
+  it('纯文本版含关键字段', () => {
+    const r = collectBugReport(stateWith(), 0, env, 'x', false);
+    const t = formatBugReportText(r);
+    expect(t).toContain('跑胡子 Bug 报告');
+    expect(t).toContain('种子 999');
+    expect(t).toContain('--- 操作记录 ---');
+  });
+});
+
+describe('Bug 报告：预填 URL', () => {
+  it('生成 GitHub issues/new 链接，含编码后的标题、正文与 bug 标签', () => {
+    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '牌面显示错乱', true);
+    const url = buildIssueUrl(r);
+    expect(url).toContain('https://github.com/singi2016cn/guilinzipai/issues/new?');
+    expect(url).toContain('title=');
+    expect(url).toContain('body=');
+    expect(url).toContain('labels=bug');
+    const decoded = decodeURIComponent(url);
+    expect(decoded).toContain('[Bug] 牌面显示错乱（第 3 局）');
+    expect(decoded).toContain('001. 我 打出 一');
+  });
+
+  it('描述为空时标题使用默认文案', () => {
+    const r = collectBugReport(stateWith(), 0, env, '', false);
+    expect(decodeURIComponent(buildIssueUrl(r))).toContain('[Bug] 对局中发现问题（第 3 局）');
+  });
+});

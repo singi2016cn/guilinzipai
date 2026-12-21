@@ -1,0 +1,154 @@
+// 一键报 Bug（issue #3）纯逻辑：收集当前对局上下文，格式化为可预填到 GitHub Issue 的报告。
+// 不依赖 DOM / 网络；截图与下载在 UI 层完成，本模块只负责文本与 URL。
+import type { GameState } from '../core/types';
+import { sumOil } from '../core/melds';
+import { actionLine, relSeatName } from './history';
+
+export interface BugEnv {
+  userAgent: string;
+  viewport: string;   // 如 "390x844"
+  dpr: number;
+  now: number;        // epoch ms
+}
+
+export interface SeatSnapshot {
+  seat: number;
+  name: string;
+  oil: number;
+  handCount: number;
+  meldCount: number;
+}
+
+export interface BugReport {
+  description: string;
+  env: BugEnv;
+  seed: number;
+  round: number;
+  phase: string;
+  config: {
+    playerCount: number;
+    oilThreshold: number;
+    wakeMode: string;
+    selfDrawMode: string;
+  };
+  humanSeat: number;
+  steps: string[];
+  seats: SeatSnapshot[];
+  hasScreenshot: boolean;
+}
+
+function dateText(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+const PHASE_LABEL: Record<string, string> = {
+  lobby: '大厅', dealing: '发牌', draw: '摸牌', discard: '出牌',
+  response: '响应', settle: '结算', 'game-over': '对局结束',
+};
+
+// 从当前局面收集报告上下文（失败不影响对局）
+export function collectBugReport(
+  state: GameState,
+  humanSeat: number,
+  env: BugEnv,
+  description: string,
+  hasScreenshot: boolean,
+): BugReport {
+  return {
+    description: description.trim(),
+    env,
+    seed: state.config.seed,
+    round: state.round,
+    phase: PHASE_LABEL[state.phase] ?? state.phase,
+    config: {
+      playerCount: state.config.playerCount,
+      oilThreshold: state.config.oilThreshold,
+      wakeMode: state.config.wakeMode,
+      selfDrawMode: state.config.selfDrawMode,
+    },
+    humanSeat,
+    steps: state.log.map((a, i) => {
+      const who = relSeatName(a.seat, humanSeat, state.config.playerCount);
+      return `${String(i + 1).padStart(3, '0')}. ${who} ${actionLine(a)}`;
+    }),
+    seats: state.players.map((p) => ({
+      seat: p.seat,
+      name: relSeatName(p.seat, humanSeat, state.config.playerCount),
+      oil: sumOil(p.melds),
+      handCount: p.hand.length,
+      meldCount: p.melds.length,
+    })),
+    hasScreenshot,
+  };
+}
+
+function configLine(r: BugReport): string {
+  const wake = r.config.wakeMode === 'none' ? '不翻醒' : r.config.wakeMode === 'up-down' ? '上下翻醒' : '中醒';
+  const self = r.config.selfDrawMode === 'double' ? '自摸翻倍' : '自摸 +1 子';
+  return `${r.config.playerCount} 人局 / 起胡 ${r.config.oilThreshold} 油 / ${wake} / ${self}`;
+}
+
+// 报告正文（Markdown）：既便于人读，也便于 AI 分析
+export function formatBugReportMarkdown(r: BugReport): string {
+  const out: string[] = [
+    '## 问题描述',
+    '',
+    r.description || '（未填写，以下为系统自动收集的信息）',
+    '',
+    '## 环境',
+    '',
+    `- 时间：${dateText(r.env.now)}`,
+    `- 浏览器：${r.env.userAgent || '未知'}`,
+    `- 视口：${r.env.viewport}（DPR ${r.env.dpr}）`,
+    '',
+    '## 对局状态',
+    '',
+    `- 会话局号：${r.round} · 种子：\`${r.seed}\``,
+    `- 阶段：${r.phase} · ${configLine(r)}`,
+    `- 人类座位：${r.humanSeat}`,
+    '',
+    '### 各家概况',
+    '',
+    '| 座位 | 称呼 | 桌上油 | 手牌数 | 门子组数 |',
+    '|---|---|---:|---:|---:|',
+    ...r.seats.map((s) => `| ${s.seat} | ${s.name} | ${s.oil} | ${s.handCount} | ${s.meldCount} |`),
+    '',
+    '### 本局操作记录',
+    '',
+    '```text',
+    ...(r.steps.length ? r.steps : ['（暂无操作）']),
+    '```',
+    '',
+  ];
+  if (r.hasScreenshot) {
+    out.push('> 截图已随报告下载到本地，请手动拖拽/粘贴到此 Issue 中。', '');
+  } else {
+    out.push('> 截图未能自动生成，如可复现请手动补充截图。', '');
+  }
+  out.push('<!-- 以下内容由游戏自动生成，可直接删除 -->');
+  return out.join('\n');
+}
+
+// 纯文本版（便于贴到日志系统）
+export function formatBugReportText(r: BugReport): string {
+  return [
+    `跑胡子 Bug 报告 · ${dateText(r.env.now)}`,
+    `描述：${r.description || '（未填写）'}`,
+    `环境：${r.env.viewport} DPR ${r.env.dpr} | ${r.env.userAgent}`,
+    `对局：第 ${r.round} 局 / 种子 ${r.seed} / ${r.phase} / ${configLine(r)}`,
+    '--- 操作记录 ---',
+    ...(r.steps.length ? r.steps : ['（暂无操作）']),
+  ].join('\n');
+}
+
+const REPO_ISSUE_NEW = 'https://github.com/singi2016cn/guilinzipai/issues/new';
+
+// 生成 GitHub 新建 Issue 的预填 URL（lib 由 GitHub 侧解析，本模块只做编码）
+export function buildIssueUrl(r: BugReport): string {
+  const snippet = r.description ? r.description.replace(/\s+/g, ' ').slice(0, 24) : '对局中发现问题';
+  const title = `[Bug] ${snippet}（第 ${r.round} 局）`;
+  const body = formatBugReportMarkdown(r);
+  return `${REPO_ISSUE_NEW}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}&labels=bug`;
+}

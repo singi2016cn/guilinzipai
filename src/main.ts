@@ -17,6 +17,9 @@ import {
   buildRecord, stateKey, appendRecord, loadHistory, saveHistory, clearHistory,
   relSeatName, actionLines, formatLog, formatMarkdown, type RoundRecord,
 } from './game/history';
+import {
+  collectBugReport, buildIssueUrl, formatBugReportText, type BugEnv,
+} from './game/bugReport';
 
 const app = document.getElementById('app')!;
 
@@ -428,6 +431,153 @@ function currentTutStep(): TutorialStep | null {
   return lesson?.steps[tutorial.stepIndex] ?? null;
 }
 
+// ===== 一键报 Bug（issue #3）：截图 + 环境 + 预填 GitHub Issue =====
+
+// 无外部依赖的"当前局面快照"：用 Canvas 2D 把牌桌关键状态画成 PNG。
+// 相比序列化 DOM（foreignObject 会污染 canvas 无法导出），原生绘制稳定且对排查更有价值。
+// 包含：各家手牌 / 门子 / 出牌 / 油数、我的手牌、牌墙、阶段与配置。失败返回 null，不影响提交。
+async function captureScreenshot(): Promise<Blob | null> {
+  if (!game) return null;
+  try {
+    const state = game.state;
+    const me = game.humanSeat();
+    const W = 900;
+    const rowH = 96;
+    const pad = 20;
+    const headerH = 92;
+    const myHand = state.players[me].hand.slice().sort((a, b) => a.case.localeCompare(b.case) || a.rank - b.rank);
+    const handRows = Math.max(1, Math.ceil(myHand.length / 20));
+    const H = headerH + state.players.length * (rowH + 10) + handRows * 56 + 120;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // 背景
+    ctx.fillStyle = '#0d5c44';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('跑胡子 · 一键报 Bug 局面快照', pad, 38);
+    ctx.font = '15px sans-serif';
+    ctx.fillStyle = '#cfe9dd';
+    const phaseLabel = state.phase === 'game-over' ? '对局结束' : state.phase === 'response' ? '响应' : state.phase === 'discard' ? '出牌' : state.phase;
+    ctx.fillText(`第 ${state.round} 局 · 阶段 ${phaseLabel} · 种子 ${state.config.seed} · ${state.config.playerCount} 人局 · ${state.config.oilThreshold} 油起胡 · ${new Date().toLocaleString()}`, pad, 66);
+
+    // 各家
+    let y = headerH;
+    const view = viewLayout(state, me);
+    for (const p of state.players) {
+      const rel = view.rel(p.seat);
+      const name = rel === 0 ? '我（下方）' : rel === 1 ? '下家（右）' : rel === 2 ? (state.config.playerCount >= 4 ? '对家（上）' : '上家（左）') : '上家（左）';
+      ctx.fillStyle = 'rgba(255,255,255,.12)';
+      ctx.fillRect(pad, y, W - pad * 2, rowH);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`${name} · 座位${p.seat}${p.isDealer ? ' · 庄' : ''} · 手牌 ${p.hand.length} 张`, pad + 12, y + 24);
+      ctx.font = '13px sans-serif';
+      ctx.fillStyle = '#ffd98a';
+      ctx.fillText(`桌上油 ${sumOil(p.melds)} · 门子 ${p.melds.length} 组`, pad + 12, y + 44);
+      // 手牌面（明牌）
+      const faces = sortHand(p.hand).map((c) => cardLabel(c)).join(' ');
+      ctx.fillStyle = '#f6efd9';
+      ctx.fillText(`手牌：${faces || '（空）'}`, pad + 12, y + 66);
+      // 门子
+      const meldText = p.melds.map((m) => `${MELD_LABELS[m.type] ?? m.type}(${m.cards.map((c) => cardLabel(c)).join('')})`).join('  ');
+      ctx.fillStyle = '#bfe3d2';
+      ctx.font = '12px sans-serif';
+      ctx.fillText(`门子：${meldText || '无'}`, pad + 12, y + 86);
+      y += rowH + 10;
+    }
+
+    // 我的手牌大字展示
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('我的手牌（大字）', pad, y + 22);
+    y += 34;
+    ctx.font = '16px monospace';
+    for (let i = 0; i < myHand.length; i++) {
+      const c = myHand[i];
+      const col = i % 20;
+      const line = Math.floor(i / 20);
+      ctx.fillStyle = c.color === 'red' ? '#ff8a7a' : '#f6efd9';
+      ctx.fillText(cardLabel(c), pad + col * 42, y + line * 30);
+    }
+    y += handRows * 30 + 20;
+
+    // 牌墙 / 弃牌
+    ctx.fillStyle = '#cfe9dd';
+    ctx.font = '14px sans-serif';
+    ctx.fillText(`牌墙剩余 ${state.wall.length} 张 · 出牌区 ${state.discards.length} 张`, pad, y);
+    ctx.fillText(`末张弃牌：${state.lastDiscard ? cardLabel(state.lastDiscard.card) : '无'} · 刚摸：${state.lastDraw ? cardLabel(state.lastDraw.card) : '无'}`, pad, y + 24);
+
+    return await new Promise<Blob | null>((resolve) => {
+      try { canvas.toBlob((b) => resolve(b), 'image/png'); } catch { resolve(null); }
+    });
+  } catch {
+    return null;
+  }
+}
+
+function currentBugEnv(): BugEnv {
+  return {
+    userAgent: navigator.userAgent,
+    viewport: `${window.innerWidth}x${window.innerHeight}`,
+    dpr: window.devicePixelRatio || 1,
+    now: Date.now(),
+  };
+}
+
+function openBugModal(): void {
+  if (!game) return;
+  clearTurnTimer();
+  const modal = document.createElement('div');
+  modal.className = 'bug-modal-mask';
+  modal.id = 'bug-modal';
+  modal.innerHTML = `
+    <div class="bug-modal" role="dialog" aria-modal="true" aria-label="一键报 Bug">
+      <div class="bug-modal-head">
+        <h2>一键报 Bug</h2>
+        <button class="bug-modal-close" id="bug-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <p class="bug-modal-tip">系统会自动附上：当前牌面截图、本局全部操作记录、设备与对局环境。描述可留空，直接提交。</p>
+      <textarea id="bug-desc" class="bug-desc" rows="4" placeholder="简单描述你遇到的问题（可留空）…"></textarea>
+      <div class="bug-modal-actions">
+        <button class="btn-primary" id="bug-submit" type="button">提交并打开发布页</button>
+        <button class="btn-primary btn-ghost" id="bug-cancel" type="button">取消</button>
+      </div>
+      <p class="bug-modal-note">提交会打开 GitHub 发布页并预填内容；截图会先下载到本机，发布时手动附上即可。</p>
+    </div>`;
+  document.body.appendChild(modal);
+  const close = () => modal.remove();
+  document.getElementById('bug-close')!.onclick = close;
+  document.getElementById('bug-cancel')!.onclick = close;
+  modal.onclick = (e) => { if (e.target === modal) close(); };
+  document.getElementById('bug-submit')!.onclick = async () => {
+    const btn = document.getElementById('bug-submit') as HTMLButtonElement;
+    btn.disabled = true;
+    btn.textContent = '正在收集…';
+    // 在用户点击的同步上下文里先开窗口，避免异步后被浏览器拦截弹窗
+    const newWindow = window.open('about:blank', '_blank');
+    const desc = (document.getElementById('bug-desc') as HTMLTextAreaElement).value;
+    const shot = await captureScreenshot();
+    if (shot) downloadBlob(`跑胡子-bug截图-${Date.now()}.png`, shot);
+    const report = collectBugReport(game!.state, game!.humanSeat(), currentBugEnv(), desc, !!shot);
+    // 纯文本备份也下载一份，便于贴到任意反馈渠道
+    downloadText(`跑胡子-bug报告-${Date.now()}.txt`, formatBugReportText(report), 'text/plain;charset=utf-8');
+    close();
+    const issueUrl = buildIssueUrl(report);
+    if (newWindow) {
+      try { newWindow.location.href = issueUrl; } catch { window.open(issueUrl, '_blank', 'noopener,noreferrer'); }
+    } else {
+      // 弹窗被拦截时降级：复制 URL 到剪贴板并提示
+      try { void navigator.clipboard?.writeText(issueUrl); } catch { /* 忽略 */ }
+      window.location.href = issueUrl;
+    }
+  };
+}
+
 // ===== 历史记录（issue #1）：列表 / 单局详情 / 导出 =====
 function historyDateText(ms: number): string {
   const d = new Date(ms);
@@ -444,8 +594,7 @@ function resultBadge(rec: RoundRecord): string {
   return `<span class="hist-badge ${won ? 'win' : 'lose'}">${who} ${type} · ${r.totalOil} 胡 / ${r.totalDuo} 子</span>`;
 }
 
-function downloadText(name: string, text: string, mime: string): void {
-  const blob = new Blob([text], { type: mime });
+function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -453,7 +602,11 @@ function downloadText(name: string, text: string, mime: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadText(name: string, text: string, mime: string): void {
+  downloadBlob(name, new Blob([text], { type: mime }));
 }
 
 function showHistory(): void {
@@ -1274,7 +1427,8 @@ function render(state: GameState, events: { text: string }[]): void {
         <span class="pill">牌墙 ${state.wall.length}</span>
         <div class="hud-right">
           <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="AI 推荐：高亮建议的动作与手牌（点击切换）">荐 ${aiHintOn ? '开' : '关'}</button>
-          <a class="feedback-btn" href="${ISSUE_CHOOSE_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议 / 报 Bug">反馈</a>
+          <button class="bug-report-btn" id="bug-report-btn" type="button" title="一键提交 Bug：自动附上截图与本局日志">报Bug</button>
+          <a class="feedback-btn" href="${ISSUE_CHOOSE_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">反馈</a>
         </div>
         ${myTurn && !pendingReveal ? '<div class="turn-progress"><i id="turn-bar"></i></div>' : ''}
       </div>`;
@@ -1472,6 +1626,8 @@ function bindUI(humanActions: Action[]): void {
   });
 
   document.getElementById('reveal-btn')?.addEventListener('click', dismissReveal);
+  // 一键报 Bug（issue #3）：暂停倒计时并打开提交弹框
+  document.getElementById('bug-report-btn')?.addEventListener('click', openBugModal);
   // AI 推荐开关：即时切换并持久化，重渲染当前局面（D-036）
   document.getElementById('ai-hint-toggle')?.addEventListener('click', () => {
     aiHintOn = !aiHintOn;
