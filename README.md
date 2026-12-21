@@ -88,6 +88,8 @@ docs/              GDD 与详细技术设计（含决策记录）
 2. **本地**：项目根目录建 `.env.local`，写入 `VITE_GITHUB_BUG_TOKEN=<你的 token>`（该文件已被 `.gitignore` 忽略）。
 3. **线上**：仓库 Settings → Secrets and variables → Actions → **New repository secret**，名字填 `VITE_GITHUB_BUG_TOKEN`，值为同一个 token；[deploy-pages.yml](.github/workflows/deploy-pages.yml) 会在构建时注入。
 
+**报告内容**：问题描述（可空）、本局种子与配置、**按种子复原的三家开局手牌**、**当前各家手牌与门子**、完整操作记录（所有座位的摸 / 打 / 吃 / 碰 / 扫 / 开舵 / 胡）、各家油数与手牌数、设备与对局环境，以及当前局面截图。由于 AI 决策也由局面随机状态派生（不使用 `Math.random`），同一种子 + 同一操作日志可以严格回放整局。
+
 **提交后的完整流程**：浏览器绘制当前局面快照并把 PNG 写进系统剪贴板 → 自动创建 Issue（标题自动生成为 `[Bug] 描述前 24 字（第 N 局）`，正文含操作记录与对局环境）并直接打开该 Issue 页面 → 在正文编辑框按 `⌘V` / `Ctrl+V` 粘贴截图、补充描述后保存。整个过程不下载任何文件：日志直接写进 Issue 正文，截图只走剪贴板（剪贴板不可用时截图无法自动带上，会提示重试）。自动提交失败（网络异常、token 失效或权限不足）会退回 GitHub 预填发布页，长对局还会自动省略较早的操作记录以避免 URL 超限。
 
 > ⚠️ **安全提示**：构建时注入只是让**仓库源码**不含明文，线上 JS 里依然能读到 token（任何人打开 DevTools 即可拿到，也能直接拿它建 issue）。务必把 token 权限收到最小（仅本仓库 + `Issues: Read and write`）并定期轮换；发现异常建单立刻 revoke。历史上明文写过 token 的仓库会被 GitHub secret scanning 标记，且明文 PAT 推送到公开仓库时会被 Push Protection 拒绝、推送后还可能被自动吊销——所以不要改回把 token 写进源码。

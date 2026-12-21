@@ -63,6 +63,20 @@ describe('Bug 报告：格式化', () => {
     expect(md).toContain('截图已随报告下载');
   });
 
+  it('包含开局手牌与当前手牌牌面', () => {
+    const s = stateWith();
+    const r = collectBugReport(s, 0, env, '', true);
+    expect(r.opening).toHaveLength(3);
+    const mine = r.opening.find((o) => o.seat === 0)!;
+    // 还没有任何动作，起手手牌应与当前手牌一致
+    expect(mine.cards).toEqual(r.seats[0].hand);
+    expect(r.seats[0].hand).toHaveLength(r.seats[0].handCount);
+    const md = formatBugReportMarkdown(r);
+    expect(md).toContain('### 开局手牌（按种子复原）');
+    expect(md).toContain('### 当前手牌与门子');
+    expect(md).toContain(mine.cards[0]);
+  });
+
   it('截图失败时提示手动补充', () => {
     const r = collectBugReport(stateWith(), 0, env, '', false);
     expect(formatBugReportMarkdown(r)).toContain('截图未能自动生成');

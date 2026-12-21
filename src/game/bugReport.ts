@@ -2,6 +2,9 @@
 // 不依赖 DOM / 网络；截图与下载在 UI 层完成，本模块只负责文本与 URL。
 import type { GameState } from '../core/types';
 import { sumOil } from '../core/melds';
+import { cardLabel, sortHand } from '../core/cards';
+import { MELD_LABELS } from '../core/grouping';
+import { createGame } from '../core/game';
 import { actionLine, relSeatName } from './history';
 
 export interface BugEnv {
@@ -17,6 +20,15 @@ export interface SeatSnapshot {
   oil: number;
   handCount: number;
   meldCount: number;
+  hand: string[];   // 当前手牌牌面（排序后）
+  melds: string[];  // 当前门子（类型 + 牌面）
+}
+
+// 起手手牌：按本局种子重建发牌得到，避免只记张数导致发牌类问题无从复现
+export interface OpeningSeat {
+  seat: number;
+  name: string;
+  cards: string[];
 }
 
 export interface BugReport {
@@ -34,6 +46,7 @@ export interface BugReport {
   humanSeat: number;
   steps: string[];
   seats: SeatSnapshot[];
+  opening: OpeningSeat[];
   hasScreenshot: boolean;
 }
 
@@ -56,6 +69,16 @@ export function collectBugReport(
   description: string,
   hasScreenshot: boolean,
 ): BugReport {
+  // 连庄局（无 dealerDraw）重建时必须固定庄家，否则起手张数会与当时不一致
+  const dealer = state.players.find((p) => p.isDealer)?.seat;
+  const opening = createGame(
+    state.config,
+    state.dealerDraw === undefined && dealer !== undefined ? { fixedDealer: dealer } : {},
+  ).players.map((p) => ({
+    seat: p.seat,
+    name: relSeatName(p.seat, humanSeat, state.config.playerCount),
+    cards: sortHand(p.hand).map((c) => cardLabel(c)),
+  }));
   return {
     description: description.trim(),
     env,
@@ -79,7 +102,10 @@ export function collectBugReport(
       oil: sumOil(p.melds),
       handCount: p.hand.length,
       meldCount: p.melds.length,
+      hand: sortHand(p.hand).map((c) => cardLabel(c)),
+      melds: p.melds.map((m) => `${MELD_LABELS[m.type] ?? m.type}（${m.cards.map((c) => cardLabel(c)).join('')}）`),
     })),
+    opening,
     hasScreenshot,
   };
 }
@@ -118,6 +144,22 @@ export function formatBugReportMarkdown(r: BugReport, maxSteps?: number): string
     '| 座位 | 称呼 | 桌上油 | 手牌数 | 门子组数 |',
     '|---|---|---:|---:|---:|',
     ...r.seats.map((s) => `| ${s.seat} | ${s.name} | ${s.oil} | ${s.handCount} | ${s.meldCount} |`),
+    '',
+    '### 开局手牌（按种子复原）',
+    '',
+    ...(r.opening.length
+      ? [
+        '| 座位 | 称呼 | 起手手牌 |',
+        '|---|---|---|',
+        ...r.opening.map((o) => `| ${o.seat} | ${o.name} | ${o.cards.join(' ') || '（空）'} |`),
+      ]
+      : ['（无法复原：缺少种子或本局为教学预设局面）']),
+    '',
+    '### 当前手牌与门子',
+    '',
+    '| 座位 | 称呼 | 手牌 | 门子 |',
+    '|---|---|---|---|',
+    ...r.seats.map((s) => `| ${s.seat} | ${s.name} | ${s.hand.join(' ') || '（空）'} | ${s.melds.join('；') || '无'} |`),
     '',
     '### 本局操作记录',
     '',

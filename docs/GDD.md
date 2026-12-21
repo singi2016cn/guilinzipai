@@ -100,6 +100,7 @@
 | D-041 | 2026-12-21 | **一键报 Bug 改为内置 token 直连建单**（D-040 的后续）：前端用 `GITHUB_BUG_TOKEN` 直接 `POST /repos/singi2016cn/guilinzipai/issues` 自动建单（标签 `bug`），正文走 POST 不受预填 URL 的 7KB 限制；截图改为写入系统剪贴板（不支持时兜底下载），提交成功直接把预开窗口导航到新建 Issue，供用户粘贴截图、编辑描述；预填流程保留为降级路径并新增长日志自动省略（`buildIssueUrlResult` 超过 7KB 时逐级保留最近 60/30/15/0 步）；结算页补「一键报Bug」入口。放弃 Worker 服务端代理方案 | D-040 的纯前端预填 + 截图仅本地下载；另评估过 Cloudflare Worker 代持 token | 用户明确要求「把账号内置到项目中，点提交即自动建 issue」并接受 token 随前端下发；已记录风险：公开仓库 token 可能被 secret scanning 吊销，失效时自动退回预填流程 | 界面, 报告收集, 安全, 导出, 测试, 文档 |
 | D-042 | 2026-12-21 | **报 Bug token 改为构建时注入**：源码只读 `import.meta.env.VITE_GITHUB_BUG_TOKEN`，本地放 `.env.local`（已 gitignore）、CI 由仓库 Secret `VITE_GITHUB_BUG_TOKEN` 注入；源码内不再出现明文 token，缺省时自动退回预填流程 | D-041 的「token 明文写在 `src/main.ts`」 | 实测：明文 PAT 推送被 GitHub Push Protection 拒绝（GH013），网页放行后推送成功，但 secret scanning 随即吊销该 PAT（后续 API 一律 401），自动建单失效；故改为注入式以满足可推送、可持续 | 安全, 构建, 部署, 文档 |
 | D-043 | 2026-12-21 | **报 Bug 不再自动下载文件**：操作记录与对局环境全部写进 Issue 正文（预填模式仍受 URL 长度限制、会省略较早记录）；截图只复制到系统剪贴板，不再下载 PNG 或 .txt；标题仍自动生成为 `[Bug] 描述前 24 字（第 N 局）` | D-041 / D-042 提交时自动下载截图 PNG 与报告 .txt | 用户反馈「自动弹下载 txt 和 png」打断流程，要求日志直接进 Issue、截图走剪贴板 | 界面, 报告收集, 导出, 文档 |
+| D-044 | 2026-12-21 | **报告补齐可复现信息 + AI 决策确定化**：报告新增「开局手牌（按种子复原；连庄局用 `fixedDealer` 复刻，否则起手张数错位）」与「当前各家手牌 / 门子」两个区块；easy 难度 AI 的「偶尔吃碰」随机源由 `Math.random` 改为由 `state.rngState` 派生的确定性伪随机 `stateRandom`，使同 seed + 同操作日志可严格回放 | 报告只有手牌张数 / 油数，起手牌面需自行按 seed 重放；AI 使用 `Math.random` 会让回放分叉 | 用户追问「日志够复现吗、包含三家起手手牌吗」，核查发现两处缺口 | 报告收集, AI, 测试, 文档 |
 
 ## Open questions
 

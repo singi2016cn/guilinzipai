@@ -28,6 +28,15 @@ function cardUsefulness(hand: Card[], card: Card): number {
 }
 
 // 简单 AI：胡牌优先 > 强制动作 > 吃碰（普通）> 打最没用的牌
+// 确定性伪随机（0..1）：由局面的 RNG 状态派生，取代 Math.random，
+// 保证同一 seed + 同一局面下 AI 决策一致，bug 报告才能严格回放
+function stateRandom(state: GameState): number {
+  let t = (state.rngState >>> 0) + 0x6d2b79f5;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
 export function chooseAction(state: GameState, seat: number, difficulty: Difficulty = 'normal'): Action | null {
   const legal = legalActions(state, seat);
   if (legal.length === 0) return null;
@@ -43,8 +52,8 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
     if (kai) return kai;
     const forced = legal.filter((a) => a.type === 'peng');
     if (difficulty === 'easy') {
-      // 简单 AI 偶尔吃碰
-      if (forced.length && Math.random() < 0.5) return forced[0];
+      // 简单 AI 偶尔吃碰（走确定性随机，便于同 seed 回放）
+      if (forced.length && stateRandom(state) < 0.5) return forced[0];
       return legal.find((a) => a.type === 'pass')!;
     }
     if (forced.length) return forced[0];
