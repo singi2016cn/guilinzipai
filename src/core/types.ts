@@ -13,29 +13,29 @@ export interface Card {
 }
 
 export type MeldType =
-  | 'sequence'        // 普通顺子（不计胡头）
+  | 'sequence'        // 普通顺子（不计油）
   | 'one-two-three'   // 一二三 / 壹贰叁
   | 'two-seven-ten'   // 二七十 / 贰柒拾
-  | 'big-small-pair'  // 大小搭（不计胡头）
+  | 'big-small-pair'  // 大小搭（不计油）
   | 'peng'            // 碰（3 张同，亮）
   | 'kan'             // 坎/扫（3 张同，盖）
-  | 'kaiduo'          // 开舵/开招（4 张同，亮）
+  | 'kaiduo'          // 开舵（4 张同，亮）
   | 'saochuan'        // 扫穿/龙（4 张同，盖）
-  | 'pair';           // 一对（将，不计胡头；有 4 张牌型时可作门子）
+  | 'pair';           // 一对（将，不计油；有 4 张牌型时可作比）
 
 export interface Meld {
   type: MeldType;
   cards: Card[];
   concealed: boolean;   // 扫/坎/扫穿为 true
   fromSeat?: number;    // 吃/碰来源
-  claimedId?: string;   // 凑成这组门子的那张牌（吃/碰的弃牌或摸到的牌），界面把它放在门子堆叠的第一张（视觉上压在最下面）
-  xiahuo?: boolean;     // 下火：吃牌后手中同牌面的牌还能成顺子/大小搭，被迫一并亮出的门子
+  claimedId?: string;   // 凑成这组比的那张牌（吃/碰的弃牌或摸到的牌），界面把它放在比堆叠的第一张（视觉上压在最下面）
+  xiahuo?: boolean;     // 下火：吃牌后手中同牌面的牌还能成顺子/大小搭，被迫一并亮出的比
 }
 
 export interface PlayerState {
   seat: number;
   hand: Card[];         // 暗牌
-  melds: Meld[];        // 已亮/已盖的门子
+  melds: Meld[];        // 已亮/已盖的比
   online: boolean;
   isHost: boolean;
   isDealer: boolean;
@@ -79,17 +79,17 @@ export interface Action {
   seat: number;
   cardId?: string;          // 针对的牌（弃牌/摸牌）
   cardIds?: string[];       // 吃/碰等用到的手牌
-  meldType?: MeldType;      // 吃成哪种门子
+  meldType?: MeldType;      // 吃成哪种比
 }
 
-// 翻醒命中：胡家手牌/门子中与上醒或下醒同点数、且与醒牌同大小写的牌（每张 +1 子）
+// 翻醒命中：胡家手牌/比中与上醒或下醒同点数、且与醒牌同大小写的牌（每张 +1 子）
 export interface WakeHit {
   cardId: string;
   rank: number;
   side: 'up' | 'down';     // up = 上醒（醒牌 +1），down = 下醒（醒牌 -1）
 }
 
-// 单轮翻醒：翻出的醒牌、对应的上/下醒点数（无则 null）及实际计子（舵）的命中牌；大小写以 wakeCard.case 为准
+// 单轮翻醒：翻出的醒牌、对应的上/下醒点数（无则 null）及实际计子的命中牌；大小写以 wakeCard.case 为准
 export interface WakeRound {
   wakeCard: Card;
   upRank: number | null;    // 上醒点数（同大小写 +1）；醒牌为十时无上醒
@@ -101,32 +101,32 @@ export interface WinInfo {
   winner: number;
   winType: 'self-draw' | 'discard';
   fromSeat?: number;        // 点炮者
-  baseOil: number;          // 手牌门子油数（胡）
-  wakeOil: number;          // 翻醒追加油数（单位：胡）
-  totalOil: number;         // 胡数合计（底牌 + 翻醒）
-  totalDuo: number;         // 胡数合计折算子数（桂林口径，即官方舵）
+  baseOil: number;          // 手牌（含桌面比）油数
+  wakeOil: number;          // 翻醒追加油数
+  totalOil: number;         // 油数合计（底牌 + 翻醒）
+  totalDuo: number;         // 油数合计折算子数
 }
 
 export interface SettleResult {
   winner: number;
   winType: 'self-draw' | 'discard';
   fromSeat?: number;        // 点炮者（自摸时为空）
-  baseOil: number;          // 底牌胡数
-  wakeOil: number;          // 翻醒追加油数（单位：胡）
-  totalOil: number;         // 胡数合计（核对用；结算按子，即舵）
-  baseDuo: number;          // 底牌胡数折算子数
+  baseOil: number;          // 底牌油数
+  wakeOil: number;          // 翻醒追加油数
+  totalOil: number;         // 油数合计（核对用；结算按子）
+  baseDuo: number;          // 底牌油数折算子数
   wakeDuo: number;          // 翻醒折算子数（每张醒 +1 子）
-  totalDuo: number;         // 胡数合计折算子数（桂林口径，即官方舵） = baseDuo + wakeDuo
+  totalDuo: number;         // 油数合计折算子数 = baseDuo + wakeDuo
   selfDrawDuo: number;      // 自摸加分：自摸 +1 子模式为 1；自摸翻倍模式为 totalDuo（即翻倍多出的部分）；点炮 0
   settleDuo: number;        // 自摸结算子数 = totalDuo + selfDrawDuo（默认 +1 子）；点炮 = totalDuo（放炮者另 ×2）
   selfDrawMode?: SelfDrawMode; // 本局自摸结算方式（结算页展示用）
-  payouts: { from: number; to: number; amount: number }[]; // amount 单位：子（舵）
+  payouts: { from: number; to: number; amount: number }[]; // amount 单位：子
   wakeCards: Card[];
   wakeRounds: WakeRound[];  // 每轮翻醒的醒牌 + 上下醒 + 命中牌（结算页标记用）
-  // 胡牌展示（供各家检查）：胡家整套牌 = 桌上已有门子 + 手牌拆出的门子
+  // 胡牌展示（供各家检查）：胡家整套牌 = 桌上已有比 + 手牌拆出的比
   winningCard?: Card;       // 胡牌张：自摸为摸到的那张，点炮为对方打出的那张
-  tableMelds: Meld[];       // 胡家桌上已亮/已盖的门子
-  handMelds: Meld[];        // 胡家手牌（点炮时含胡牌张）拆解出的门子，含一对将
+  tableMelds: Meld[];       // 胡家桌上已亮/已盖的比
+  handMelds: Meld[];        // 胡家手牌（点炮时含胡牌张）拆解出的比，含一对将
 }
 
 export interface ApplyResult {

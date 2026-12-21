@@ -154,7 +154,7 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     expect(g.state.players[1].melds).toHaveLength(0);
   });
 
-  it('没人要碰时，下家才能吃（电脑下家吃成特殊门子）', () => {
+  it('没人要碰时，下家才能吃（电脑下家吃成特殊比）', () => {
     const disc = mk('lower', 2, 8);
     // 玩家 0 打出小二；下家 1 有小一、小三可吃成一二三；对家 2 没牌可吃碰
     const state = craft(
@@ -260,7 +260,7 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
   });
 
   // 问题 #2：摸到八、手里有七九时能吃成「小七小八小九」顺子
-  it('自摸吃：摸到八、手里有七九 → 可吃成顺子门子，吃后仍能打牌', () => {
+  it('自摸吃：摸到八、手里有七九 → 可吃成顺子比，吃后仍能打牌', () => {
     const eight = mk('lower', 8, 9);
     const seven = mk('lower', 7, 1);
     const nine = mk('lower', 9, 1);
@@ -308,7 +308,7 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     const r = applyAction(state, chi);
     expect(r.error).toBeUndefined();
     const melds = r.state.players[0].melds;
-    // 主门子（七八九顺子）+ 下火门子（小八 大八 大八）
+    // 主比（七八九顺子）+ 下火比（小八 大八 大八）
     expect(melds.length).toBeGreaterThanOrEqual(2);
     expect(melds.some((m) => m.type === 'sequence')).toBe(true);
     expect(melds.some((m) => m.xiahuo === true && m.cards.some((c) => c.id === another8.id))).toBe(true);

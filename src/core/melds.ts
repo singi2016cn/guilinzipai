@@ -24,9 +24,9 @@ export function sumOil(melds: Meld[]): number {
   return melds.reduce((sum, m) => sum + meldOil(m), 0);
 }
 
-// 胡数 → 子（桂林口径，官方称"舵"）换算：计分基本单位为胡，每 5 胡 = 1 子，逢 5 进 1；
-// 10 胡起胡对应 1 子：10–14 胡 → 1 子、15–19 胡 → 2 子、20–24 胡 → 3 子…
-// 即 子 = (胡 - 5) ÷ 5 取整（不足 1 子按 0 子，起胡门槛 10 胡以下不会结算）
+// 油数 → 子换算：计分基本单位为油，每 5 油 = 1 子，逢 5 进 1；
+// 10 油起胡对应 1 子：10–14 油 → 1 子、15–19 油 → 2 子、20–24 油 → 3 子…
+// 即 子 = (油 - 5) ÷ 5 取整（不足 1 子按 0 子，起胡门槛 10 油以下不会结算）
 export function toDuo(oil: number): number {
   return Math.max(0, Math.floor((oil - 5) / 5));
 }
@@ -123,7 +123,7 @@ export function identifyMelds(cards: Card[]): MeldOption[] {
   return out;
 }
 
-// 吃进 target 后，手里与 target 同牌面的牌必须能靠下火一并亮到门子区（D-048）。
+// 吃进 target 后，手里与 target 同牌面的牌必须能靠下火一并亮到比区（D-048）。
 // 这些牌下火不出去时只能留在手上、接着就得打一张同牌——「吃一张同牌、又打一张同牌」，
 // 等于白折腾，这种吃法不给（issue #8）。
 function leavesDeadSameFace(rest: Card[], target: Card): boolean {
@@ -133,7 +133,7 @@ function leavesDeadSameFace(rest: Card[], target: Card): boolean {
   return same.some((c) => !used.has(c.id));
 }
 
-// 给定手牌，找出能加入指定牌形成的所有吃法（3 张门子）
+// 给定手牌，找出能加入指定牌形成的所有吃法（3 张比）
 export function chiOptions(hand: Card[], target: Card): MeldOption[] {
   const options: MeldOption[] = [];
   const pool = hand.slice();
@@ -150,12 +150,12 @@ export function chiOptions(hand: Card[], target: Card): MeldOption[] {
   for (const combo of combos) {
     if (combo.some((c) => c.id !== target.id && locked.has(c.id))) continue; // 会拆开同牌组，不能吃
     for (const m of identifyMelds(combo)) {
-      if (m.type === 'pair') continue; // 吃必须成 3 张门子
+      if (m.type === 'pair') continue; // 吃必须成 3 张比
       if (m.type === 'peng' || m.type === 'kan') continue; // 同牌是碰不是吃
       const key = `${m.type}:${m.cards.map((c) => c.id).sort().join(',')}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      // 确认目标牌确实参与了门子
+      // 确认目标牌确实参与了比
       if (!m.cards.some((c) => c.id === target.id)) continue;
       // 吃进来后手里同牌面的牌下火不出去 → 不给这个吃法（D-048）
       const usedIds = new Set(m.cards.map((c) => c.id));
@@ -167,7 +167,7 @@ export function chiOptions(hand: Card[], target: Card): MeldOption[] {
 }
 
 // 手牌里同牌面 ≥3 张的一组：这一组不能拆开（D-030）——不能单独打出一张、
-// 不能拆成一对（当将）、不能拿去吃 / 下火，只能整组成门子：
+// 不能拆成一对（当将）、不能拿去吃 / 下火，只能整组成比：
 // 三张同牌成坎（盖），四张同牌成扫穿（盖）。
 export function lockedSameGroups(cards: Card[]): Map<string, Card[]> {
   const map = new Map<string, Card[]>();
@@ -193,7 +193,7 @@ export function lockedCardIds(cards: Card[]): Set<string> {
   return ids;
 }
 
-// 手牌中与目标牌同牌面的张数（碰/扫/舵判定用）
+// 手牌中与目标牌同牌面的张数（碰 / 扫 / 四张的比判定用）
 export function matchingInHand(hand: Card[], target: Card): Card[] {
   return hand.filter((c) => sameCard(c, target));
 }
@@ -204,7 +204,7 @@ const XIAHUO_TYPES: ReadonlySet<MeldType> = new Set<MeldType>([
 ]);
 
 // 下火（下比）：吃进 target 后，若手中还有同牌面的牌能组成吃的牌型（顺子、一二三、二七十、大小搭），
-// 必须把这些组合一并亮到门子区。target 仅用于比较牌面（大小写 + 点数），不要求是同一张牌。
+// 必须把这些组合一并亮到比区。target 仅用于比较牌面（大小写 + 点数），不要求是同一张牌。
 // 同一张牌可能落在多个组合里：优先多下火，其次优先油数更高的组合，结果按牌 id 稳定排序。
 export function findXiaohuoMelds(hand: Card[], target: Card): MeldOption[] {
   const faceCards = hand.filter((c) => sameCard(c, target));
@@ -262,7 +262,7 @@ export function findXiaohuoMelds(hand: Card[], target: Card): MeldOption[] {
     blocked.add(f.id);
     search(faceIdx + 1);
     blocked.delete(f.id);
-    // 让它和另外两张牌组成一组吃的牌型，亮到门子区
+    // 让它和另外两张牌组成一组吃的牌型，亮到比区
     for (const cand of candidates) {
       if (!cand.cards.some((c) => c.id === f.id)) continue;
       if (cand.cards.some((c) => blocked.has(c.id))) continue;

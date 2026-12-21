@@ -14,7 +14,7 @@ const ids = (cards: Card[]) => cards.map((c) => c.id).sort();
 const flat = (melds: Meld[]) => melds.flatMap((m) => m.cards);
 
 describe('胡牌展示：结算结果携带胡家整套牌', () => {
-  it('自摸胡：桌上门子 + 手牌拆出的门子完整覆盖所有牌，油数对得上', () => {
+  it('自摸胡：桌上比 + 手牌拆出的比完整覆盖所有牌，油数对得上', () => {
     // 桌上：碰大字9（3油）；手牌（含摸到的 L3-3）：一二三小字（3油）+ 坎大字5（6油）+ 一对小字7 → 共 12 油
     const peng: Meld = {
       type: 'peng', concealed: false, fromSeat: 1,
@@ -55,7 +55,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(sr.totalOil).toBe(12);
     expect(sr.winningCard?.id).toBe(drawn.id);
     expect(ids(flat(sr.handMelds))).toContain(drawn.id);
-    // 结算按舵：12 胡折算 1 舵，自摸 +1 舵 → 每家付 2 舵（不再按 12 胡直接赔付）
+    // 结算按子：12 油折算 1 子，自摸 +1 子 → 每家付 2 子（不再按 12 油直接赔付）
     expect(sr.baseDuo).toBe(1);
     expect(sr.wakeDuo).toBe(0);
     expect(sr.totalDuo).toBe(1);
@@ -65,9 +65,9 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     for (const p of sr.payouts) expect(p.amount).toBe(2);
   });
 
-  it('立体换算：15 胡底牌 + 3 张醒 = 30 胡折 5 舵，自摸 +1 舵 → 每家付 6 舵', () => {
-    // 手牌：大字5×3 坎(6) + 大字8×3 坎(6) + 小6×3 坎(3) = 15 胡；一对小7 作将
-    // 牌墙首张放小5 → 上醒小6、下醒小4 → 手中有 3 张小6 = 3 醒 = 15 胡（+3 舵）
+  it('立体换算：15 油底牌 + 3 张醒 = 30 油折 5 子，自摸 +1 子 → 每家付 6 子', () => {
+    // 手牌：大字5×3 坎(6) + 大字8×3 坎(6) + 小6×3 坎(3) = 15 油；一对小7 作将
+    // 牌墙首张放小5 → 上醒小6、下醒小4 → 手中有 3 张小6 = 3 醒 = 15 油（+3 子）
     const hand = [
       mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
       mk('upper', 8, 1), mk('upper', 8, 2), mk('upper', 8, 3),
@@ -98,7 +98,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(sr.settleDuo).toBe(6);
     expect(sr.payouts).toHaveLength(2);
     for (const p of sr.payouts) expect(p.amount).toBe(6);
-    // 醒牌明细：翻出小5 → 上醒 6、下醒 4；手中 3 张小6 全部命中上醒（+3 舵），与胡牌张分别标记
+    // 醒牌明细：翻出小5 → 上醒 6、下醒 4；手中 3 张小6 全部命中上醒（+3 子），与胡牌张分别标记
     expect(sr.wakeRounds).toHaveLength(1);
     const rd = sr.wakeRounds[0];
     expect(rd.wakeCard.id).toBe(wakeCard.id);
@@ -212,7 +212,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(sr.handMelds.map((m) => m.type).sort()).toEqual(['kan', 'kan', 'pair']);
     expect(sumOil(sr.tableMelds) + sumOil(sr.handMelds)).toBe(sr.baseOil);
     expect(sr.baseOil).toBe(12);
-    // 点炮结算：12 胡折 1 舵，无自摸加分；放炮者双倍付 2 舵
+    // 点炮结算：12 油折 1 子，无自摸加分；放炮者双倍付 2 子
     expect(sr.totalDuo).toBe(1);
     expect(sr.selfDrawDuo).toBe(0);
     expect(sr.settleDuo).toBe(1);
@@ -222,7 +222,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
   });
 });
 
-describe('手牌拆解：顺子 / 二七十 / 大小搭 / 将的位置 / 4 张舵', () => {
+describe('手牌拆解：顺子 / 二七十 / 大小搭 / 将的位置 / 4 张的比', () => {
   const cfg = { ...DEFAULT_CONFIG, oilThreshold: 6 };
   const player = (hand: Card[]) => ({ seat: 0, hand, melds: [], online: true, isHost: true, isDealer: true });
 
@@ -253,7 +253,7 @@ describe('手牌拆解：顺子 / 二七十 / 大小搭 / 将的位置 / 4 张�
     expect(r.melds.map((m) => m.type).sort()).toEqual(['pair', 'sequence', 'two-seven-ten']);
   });
 
-  it('大小搭可作门子（0 胡），与坎、将组合成胡', () => {
+  it('大小搭可作比（0 油），与坎、将组合成胡', () => {
     // 小3小3大3（大小搭，0 胡） + 大字坎6（6 胡） + 小9小9（将）
     const hand = [
       mk('lower', 3, 1), mk('lower', 3, 2), mk('upper', 3, 1),

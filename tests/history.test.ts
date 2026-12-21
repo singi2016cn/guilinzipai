@@ -57,7 +57,7 @@ describe('相对称呼', () => {
 });
 
 describe('动作可读性', () => {
-  it('吃 / 碰 / 出牌用真实牌面与门子类型', () => {
+  it('吃 / 碰 / 出牌用真实牌面与比类型', () => {
     expect(actionLine({ type: 'discard', seat: 0, cardId: 'L9-1' })).toBe('打出 九');
     expect(actionLine({ type: 'peng', seat: 1, cardId: 'L5-1' })).toBe('碰 五');
     expect(actionLine({

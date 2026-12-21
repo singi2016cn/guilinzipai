@@ -192,9 +192,9 @@ function cardHTML(card: Card, cls = '', owner = '', extra = '', inner = ''): str
   return `<div class="card ${card.color === 'red' ? 'red' : ''} ${cls}" data-card="${card.id}"${extra}>${ownerHTML}<span class="glyph">${label}</span><span class="glyph glyph-flip">${label}</span>${inner}</div>`;
 }
 
-// 门子竖向堆叠顺序见 core/grouping.ts 的 meldStackCards：
-// 凑成这组门子的那张牌放在【第一张】——视觉上从上往下数的第一张就是"压在最下面"那张
-// （被后面的牌盖住、只露上端字），所以吃进来的那张（以及下火门子里同牌面的那张）看上去是被压在最下面的。
+// 比竖向堆叠顺序见 core/grouping.ts 的 meldStackCards：
+// 凑成这组比的那张牌放在【第一张】——视觉上从上往下数的第一张就是"压在最下面"那张
+// （被后面的牌盖住、只露上端字），所以吃进来的那张（以及下火比里同牌面的那张）看上去是被压在最下面的。
 // 其余牌按牌面从小到大排在其后，最后一张完整可见。
 
 // 桌心牌墙（摸牌堆）：不堆叠，只展示一张牌背，下面标剩余张数
@@ -263,7 +263,7 @@ function showSetup(): void {
       (localCfg as Record<string, unknown>)[key] = cast(btn.dataset.v!);
     });
   };
-  // 电脑玩法固定 3 人局（不足 3 人由 AI 托管）；起胡数最少 10 油
+  // 电脑玩法固定 3 人局（不足 3 人由 AI 托管）；起胡油数最少 10 油
   localCfg.playerCount = 3;
   bindSeg('seg-oil', 'oilThreshold', (v) => Math.max(10, Number(v)));
   bindSeg('seg-wake', 'wakeMode', (v) => v);
@@ -308,11 +308,11 @@ function showRules(): void {
           <span class="rules-badge">规则介绍</span>
         </div>
         <h1>跑胡子规则</h1>
-        <div class="rules-sub">跑胡子（桂林字牌，又叫扯大二、吃大二）<br>3 人牌局 · 80 张牌 · 10 油起胡 · 按「子」结算</div>
+        <div class="rules-sub">跑胡子（桂林字牌，又叫扯大二、吃大二）<br>3 人牌局 · 80 张牌 · 10 油起胡 · 按「子」结算（官方叫法称「舵」）</div>
 
         <section class="rule-sec">
           <h2><i>1</i>玩法目标</h2>
-          <p>三人围坐，用摸牌、吃、碰、扫把手中的 80 张字牌组成「比」。谁先让整手牌全部成比、且油数（胡数）达到起胡线，谁就胡牌，按「子」向其他家收取赔付。一局从发牌到结算通常只要几分钟。</p>
+          <p>三人围坐，用摸牌、吃、碰、扫把手中的 80 张字牌组成「比」。谁先让整手牌全部成比、且油数达到起胡线，谁就胡牌，按「子」向其他家收取赔付。一局从发牌到结算通常只要几分钟。</p>
         </section>
 
         <section class="rule-sec">
@@ -338,7 +338,7 @@ function showRules(): void {
 
         <section class="rule-sec">
           <h2><i>4</i>牌型（比）与油数</h2>
-          <p>「比」是组成胡牌的基本单位，油数（也叫胡数）按牌型与大小写查表：</p>
+          <p>「比」是组成胡牌的基本单位。油是统一的计分单位（其他地区也叫「胡」，1 油 = 1 胡），按牌型与大小写查表：</p>
           <div class="rule-table-wrap"><table class="rule-table">
             <thead><tr><th>牌型</th><th>说明</th><th class="num">大字油数</th><th class="num">小字油数</th></tr></thead>
             <tbody>
@@ -363,21 +363,21 @@ function showRules(): void {
             <tbody>
               <tr><td><b>吃</b></td><td>上家打出弃牌，下家用手里两张牌接成顺子、一二三、二七十或大小搭（同牌不算吃，碰才算）</td><td>全亮</td></tr>
               <tr><td><b>碰</b></td><td>别人打出弃牌，自己手里正好有两张同牌</td><td>全亮</td></tr>
-              <tr><td><b>扫 / 坎</b></td><td>自己摸到第三张同牌，三张盖起来作扫；<b>起手自带的三张同牌自动成坎</b>（盖在门子区）；<b>强制</b>——能扫一定扫</td><td>盖牌</td></tr>
+              <tr><td><b>扫 / 坎</b></td><td>自己摸到第三张同牌，三张盖起来作扫；<b>起手自带的三张同牌自动成坎</b>（盖在比区）；<b>强制</b>——能扫一定扫</td><td>盖牌</td></tr>
               <tr><td><b>开舵</b></td><td>已有三张同牌（亮着的碰）时出现第四张（自己摸到，或别人打出第四张）；<b>强制</b>——能开舵一定开舵，此时不能碰</td><td>全亮</td></tr>
               <tr><td><b>扫穿</b></td><td>已有扫 / 坎（盖）后出现第四张同牌——自己摸到，或别人打出第四张接上去（四张全盖）；<b>强制</b>；除扫穿本身成胡外不得另胡</td><td>全盖</td></tr>
               <tr><td><b>胡</b></td><td>手牌全部成比（含一对将），且总油数达到起胡线</td><td>—</td></tr>
             </tbody>
           </table></div>
           <ul>
-            <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到门子区，称为下火；下火的门子紧跟在主门子后面排开。反过来，吃进来后手里同牌面的牌若下火不出去（只能留着再打掉），这个吃法就不给——不能「吃一张大一、又打一张大一」。</li>
+            <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到比区，称为下火；下火的比紧跟在主比后面排开。反过来，吃进来后手里同牌面的牌若下火不出去（只能留着再打掉），这个吃法就不给——不能「吃一张大一、又打一张大一」。</li>
             <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 &gt; 碰 &gt; 吃。扫、扫穿、开舵都是<b>强制动作</b>——能扫一定扫、能开舵一定开舵，此时不能打牌（也就不能把牌打出去让别人碰）、不能碰。</li>
             <li><b>开舵优先于碰</b>：同一张弃牌，能开舵（手里已有三张同牌）就一定开舵，不能碰；能胡先胡；然后才是碰；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
-            <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进门子区，不能拆开打、不能拆成对、也不能拿去吃或下火；<b>四张一样的更不能拆</b>——起手就直接留在手上（不自动扫穿），整组锁住：不能打出去、不能拆成对、不能拿去吃或下火，胡牌时整组算一个扫穿。</li>
+            <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进比区，不能拆开打、不能拆成对、也不能拿去吃或下火；<b>四张一样的更不能拆</b>——起手就直接留在手上（不自动扫穿），整组锁住：不能打出去、不能拆成对、不能拿去吃或下火，胡牌时整组算一个扫穿。</li>
             <li><b>过牌只代表自己不要</b>：你点了「过」，其他家仍然可以继续碰 / 吃 / 胡，等所有能响应的家都表过态才结束。</li>
-            <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到门子区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
+            <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到比区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
-            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌——但摸到的牌<b>能扫 / 扫穿 / 开舵时就必须做那个门子</b>，不能打牌；<b>能胡时先胡</b>（手牌已成胡，或者摸到的第四张并进门子后正好成胡，都可以不开招直接胡，门子油数照算）。</li>
+            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌——但摸到的牌<b>能扫 / 扫穿 / 开舵时就必须成那个比</b>，不能打牌；<b>能胡时先胡</b>（手牌已成胡，或者摸到的第四张并进原来的比后正好成胡，都可以不开舵直接胡，油数照算）。</li>
           </ul>
         </section>
 
@@ -385,9 +385,9 @@ function showRules(): void {
           <h2><i>6</i>怎么算胡</h2>
           <ul>
             <li><b>全部成比</b>：手牌必须全部拆成「比」（三张或四张一组），另外<b>恰好留一对同牌作将</b>；手里不能剩散牌。</li>
-            <li><b>起胡线</b>：底牌油数（桌面门子 + 手牌成比的油数）必须 ≥ 起胡油数，最低 <b>10 油</b>，开局可选 10 / 15 / 20。</li>
+            <li><b>起胡线</b>：底牌油数（桌上的比 + 手牌成比的油数）必须 ≥ 起胡油数，最低 <b>10 油</b>，开局可选 10 / 15 / 20。</li>
             <li><b>有胡必胡</b>：能胡就胡；自摸是在自己摸牌后成胡，点炮是别人打出你需要的牌时成胡。</li>
-            <li><b>当前油</b>：对局中显示的油数 = 已亮 / 已盖门子的油 + 手牌当前能组成的「比」的油，帮你随时判断离起胡还差多少。</li>
+            <li><b>当前油</b>：对局中显示的油数 = 已亮 / 已盖的比的油 + 手牌当前能组成的「比」的油，帮你随时判断离起胡还差多少。</li>
           </ul>
           <div class="rule-example">例：${exampleChips(['叁', '叁', '叁'])}（大字坎 6 油）+ ${exampleChips(['四', '五', '六'])}（普通顺子 0 油）+ ${exampleChips(['八', '八'])}（将 0 油）→ 底牌 6 油，还没到 10 油起胡线，不能胡。</div>
         </section>
@@ -399,7 +399,7 @@ function showRules(): void {
             <li><b>分大小写</b>：醒牌是小写就只算小写牌，是大写就只算大写牌；另一套大小写的同数字牌<b>不算</b>。</li>
             <li><b>上醒 / 下醒</b>：同大小写比醒牌点数大 1 的是<b>上醒</b>，小 1 的是<b>下醒</b>。例：醒牌小写三 → 上醒小四、下醒小二（${exampleChips(['三'])} → ${exampleChips(['四'])} / ${exampleChips(['二'])}，大写四、二不算）；醒牌大写三 → 上醒大写四、下醒大写二。</li>
             <li><b>越界</b>：醒牌是一时没有下醒，是十时没有上醒。</li>
-            <li><b>命中加子</b>：胡家整套牌（桌面门子 + 手牌）里，每有一张与上醒或下醒同牌面的牌，就 <b>+1 子</b>（等于 +5 胡）。</li>
+            <li><b>命中加子</b>：胡家整套牌（桌上的比 + 手牌）里，每有一张与上醒或下醒同牌面的牌，就 <b>+1 子</b>（等于 +5 油）。</li>
             <li><b>凑四续翻</b>：如果上醒或下醒的四张牌全在胡家，就再翻一张醒牌继续算，命中子数累加。</li>
             <li><b>海底醒牌</b>：牌墙只剩最后一张、被摸走并自摸胡时已无牌可翻，这张<b>最后摸出的胡牌张本身</b>就作为醒牌。</li>
           </ul>
@@ -408,24 +408,24 @@ function showRules(): void {
         <section class="rule-sec">
           <h2><i>8</i>换算成「子」与结算</h2>
           <ul>
-            <li><b>胡数折子</b>：每 5 胡折 1 子，逢 5 进 1，10 胡起胡对应 1 子，即 <b>子 = ⌊(胡 − 5) ÷ 5⌋</b>：10–14 胡 = 1 子、15–19 胡 = 2 子、20–24 胡 = 3 子……</li>
+            <li><b>油数折子</b>：每 5 油折 1 子，逢 5 进 1，10 油起胡对应 1 子，即 <b>子 = ⌊(油 − 5) ÷ 5⌋</b>：10–14 油 = 1 子、15–19 油 = 2 子、20–24 油 = 3 子……</li>
             <li><b>翻醒加子</b>：翻醒每命中一张 +1 子，直接加到总子数上；<b>总子数 = 底牌折子 + 翻醒子数</b>。</li>
             <li><b>自摸（默认「+1 子」）</b>：其余每家各付 <b>总子数 + 1</b> 子。</li>
             <li><b>自摸翻倍（开局可选）</b>：其余每家各付 <b>总子数 × 2</b> 子。</li>
             <li><b>点炮</b>：放炮者一人付 <b>总子数 × 2</b> 子，其他家不付。</li>
             <li><b>荒庄</b>：牌墙摸尽仍无人胡则流局、不结算，下一局重新抽牌定庄。</li>
           </ul>
-          <div class="rule-example">例：底牌 15 胡 → 折 2 子；翻醒命中 3 张 → +3 子，共 5 子。自摸默认再 +1 子，每家付 <b>6 子</b>；若开局选了自摸翻倍，每家付 <b>10 子</b>；若为点炮，放炮者付 <b>10 子</b>。</div>
+          <div class="rule-example">例：底牌 15 油 → 折 2 子；翻醒命中 3 张 → +3 子，共 5 子。自摸默认再 +1 子，每家付 <b>6 子</b>；若开局选了自摸翻倍，每家付 <b>10 子</b>；若为点炮，放炮者付 <b>10 子</b>。</div>
         </section>
 
         <section class="rule-sec">
           <h2><i>9</i>界面与操作提示</h2>
           <ul>
             <li>手牌按「比」自动分组并标出油数；轮到你出牌时，直接点击想打出的那张手牌即可。吃、碰、胡、扫、扫穿按钮会出现在手牌上方，不想响应点「过」。</li>
-            <li><b>点牌做门子</b>：可碰 / 吃 / 扫 / 扫穿 / 开舵时，手牌里会用到的那几张会带彩色角标（碰金、吃青、扫紫、扫穿橙、开舵粉）——<b>直接点带角标的手牌</b>即可执行对应门子，不必点按钮；一张牌有多种门子时按「胡 &gt; 开舵/扫穿 &gt; 碰 &gt; 吃」取最高，多种吃法时先选一个再点「确认吃」。</li>
+            <li><b>点牌成比</b>：可碰 / 吃 / 扫 / 扫穿 / 开舵时，手牌里会用到的那几张会带彩色角标（碰金、吃青、扫紫、扫穿橙、开舵粉）——<b>点一下带角标的手牌</b>就能成比，不必点按钮；一张牌能成多种比时按「胡 &gt; 开舵/扫穿 &gt; 碰 &gt; 吃」取最高，多种吃法时先选一个再点「确认吃」。</li>
             <li><b>AI 推荐</b>：轮到你决策时，AI 会用与电脑相同的策略给出建议——推荐的动作按钮带金色「荐」标与描边、对应手牌加「荐」角标。默认开启，点右上角「荐 开 / 关」可随时切换（设置会记住）。</li>
-            <li><b>重舵免打</b>：桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——门子区有 <b>2 组及以上四张同牌门子</b>（开舵 / 扫穿）就是重舵，做完吃 / 碰 / 扫 / 开舵等门子后<b>不用再打牌</b>，直接由下家摸牌；起手就带重舵的照常打牌，只在听牌时免打。</li>
-            <li>门子区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组门子竖着堆成一摞——<b>从上往下数的第一张就是压在最下面那张</b>（被上面的牌盖住、只露上端字），所以吃进来的那张（以及下火门子里同牌面的那张）就放在第一张；其余牌依次叠上来，最后一张完整可见。多组门子从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙用一张牌背表示，另标「牌墙 N 张」。</li>
+            <li><b>重舵免打</b>：桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——比区有 <b>2 组及以上四张同牌的比</b>（开舵 / 扫穿）就是重舵，做完吃 / 碰 / 扫 / 开舵这些比后<b>不用再打牌</b>，直接由下家摸牌；起手就带重舵的照常打牌，只在听牌时免打。</li>
+            <li>比区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组比竖着堆成一摞——<b>从上往下数的第一张就是压在最下面那张</b>（被上面的牌盖住、只露上端字），所以吃进来的那张（以及下火比里同牌面的那张）就放在第一张；其余牌依次叠上来，最后一张完整可见。多组比从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙用一张牌背表示，另标「牌墙 N 张」。</li>
             <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
             <li>结算页会摊开胡家整套牌：金框「胡」是胡牌张，青蓝框「醒」是翻醒命中的牌，并列出折算与每家赔付明细。</li>
           </ul>
@@ -503,7 +503,7 @@ async function captureScreenshot(): Promise<Blob | null> {
       ctx.fillStyle = '#bfe3d2';
       ctx.font = '12px sans-serif';
       const melds = p.melds.map((m) => `${MELD_LABELS[m.type] ?? m.type}(${m.cards.map(cardLabel).join('')})`).join('  ');
-      ctx.fillText(`门子：${melds || '无'}`, pad + 12, y + 74);
+      ctx.fillText(`比：${melds || '无'}`, pad + 12, y + 74);
       y += rowH + 10;
     }
     ctx.fillStyle = '#cfe9dd';
@@ -549,7 +549,7 @@ function openBugModal(): void {
         <h2>一键报 Bug</h2>
         <button class="bug-modal-close" id="bug-close" type="button" aria-label="关闭">×</button>
       </div>
-      <p class="bug-modal-tip">系统会自动收集：本局全部操作记录、三家当前手牌与门子、按种子复原的开局手牌、牌桌状态与设备环境；局面截图会复制到剪贴板，是否贴到 Issue 由你决定。描述可留空，直接提交。</p>
+      <p class="bug-modal-tip">系统会自动收集：本局全部操作记录、三家当前手牌与已成的比、按种子复原的开局手牌、牌桌状态与设备环境；局面截图会复制到剪贴板，是否贴到 Issue 由你决定。描述可留空，直接提交。</p>
       <textarea id="bug-desc" class="bug-desc" rows="4" placeholder="简单描述你遇到的问题（可留空）…"></textarea>
       <div class="bug-modal-actions">
         <button class="btn-primary" id="bug-submit" type="button">${GITHUB_BUG_TOKEN ? '提交 Bug' : '提交并打开发布页'}</button>
@@ -666,7 +666,7 @@ function showBugDone(p: {
       <button class="bug-modal-close" id="bug-close" type="button" aria-label="关闭">×</button>
     </div>
     <ul class="bug-done-list">
-      <li>本局操作记录、三家手牌与门子、开局手牌、牌桌状态已写入 Issue 正文</li>
+      <li>本局操作记录、三家手牌与已成的比、开局手牌、牌桌状态已写入 Issue 正文</li>
       <li>${p.shotCopied
         ? '局面截图已复制到剪贴板，需要的话在 Issue 编辑框按 ⌘V / Ctrl+V 粘贴，不贴也可以'
         : '局面截图未能复制到剪贴板，如需附上请手动截图'}</li>
@@ -1175,7 +1175,7 @@ function render(state: GameState, events: { text: string }[]): void {
   const canHu = humanActions.some((a) => a.type === 'hu');
   const canPeng = humanActions.some((a) => a.type === 'peng');
   const canChi = humanActions.some((a) => a.type === 'chi');
-  // 强制门子（摸牌后的扫 / 扫穿 / 开舵，或响应别人弃牌的开舵 / 扫穿）：内核只给这一个选项
+  // 强制比（摸牌后的扫 / 扫穿 / 开舵，或响应别人弃牌的开舵 / 扫穿）：内核只给这一个选项
   const meldAction = humanActions.find((a) => a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo');
   const mustRespond = state.phase === 'response'
     && (canHu || canPeng || canChi || meldAction?.type === 'kaiduo' || meldAction?.type === 'saochuan');
@@ -1190,15 +1190,15 @@ function render(state: GameState, events: { text: string }[]): void {
     : isResponseTurn
       ? (state.lastDiscard?.seat ?? state.currentSeat)
       : state.currentSeat;
-  // 当前油数 = 桌上门子油 + 手牌已成型牌组（坎/碰/顺子等）的油，跟着手牌分组的实际形态计算
+  // 当前油数 = 桌上比油 + 手牌已成型牌组（坎/碰/顺子等）的油，跟着手牌分组的实际形态计算
   const myTableOil = sumOil(myPlayer.melds);
 
-  // 自己刚摸到的牌：不并进手牌区，单独标「摸」放进我的门子区；
+  // 自己刚摸到的牌：不并进手牌区，单独标「摸」放进我的比区；
   // 内核手牌仍含这张牌（参与胡牌/扫/扫穿/算油），只是界面拆开显示
   const myDrawn = state.lastDraw?.seat === me && myPlayer.hand.some((c) => c.id === state.lastDraw!.card.id)
     ? state.lastDraw.card
     : undefined;
-  // 摸牌后能直接做的操作（自摸胡 / 扫 / 扫穿 / 开舵 / 自摸吃），用于门子区与提示
+  // 摸牌后能直接做的操作（自摸胡 / 扫 / 扫穿 / 开舵 / 自摸吃），用于比区与提示
   const drawOps = myDrawn
     ? humanActions.filter((a) =>
         (a.type === 'hu' || a.type === 'kan' || a.type === 'saochuan'
@@ -1207,10 +1207,10 @@ function render(state: GameState, events: { text: string }[]): void {
     : [];
   const DRAW_OP_LABEL: Record<string, string> = { hu: '可胡', kan: '可扫', saochuan: '可扫穿', kaiduo: '可开舵', chi: '可吃' };
   const DRAW_OP_BTN: Record<string, string> = { hu: '胡', kan: '扫', saochuan: '扫穿', kaiduo: '开舵', chi: '吃' };
-  // 强制门子（扫 / 扫穿 / 开舵）：能做就必须做，不能打牌、不能碰
+  // 强制比（扫 / 扫穿 / 开舵）：能做就必须做，不能打牌、不能碰
   const MELD_BTN: Record<string, string> = { kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
   const forcedMeld = meldAction && !canHu && state.phase === 'discard' ? meldAction : null;
-  // 强制门子的提示：能做就必须做（不能打牌、不能碰）
+  // 强制比的提示：能做就必须做（不能打牌、不能碰）
   const drawHintText = drawOps.length
     ? (forcedMeld
         ? `必须${MELD_BTN[forcedMeld.type]}（不能打牌） · 点下方「${MELD_BTN[forcedMeld.type]}」`
@@ -1219,7 +1219,7 @@ function render(state: GameState, events: { text: string }[]): void {
           : `${drawOps.map((o) => DRAW_OP_LABEL[o.type]).join(' / ')} · 点下方对应按钮`)
     : '';
 
-  // 对手块：只显示头像、家名与暗牌背（门子和出牌各自放到该玩家自己的区域）
+  // 对手块：只显示头像、家名与暗牌背（比和出牌各自放到该玩家自己的区域）
   const opponentHTML = (seat: number): string => {
     const p = state.players[seat];
     if (!p || p.seat === me) return '';
@@ -1234,11 +1234,11 @@ function render(state: GameState, events: { text: string }[]): void {
 
   const hasSeat = (seat: number): boolean => Boolean(state.players[seat]);
 
-  // 某家的门子区：门子区在牌桌上、各家自己的正前方（我的在手牌上方、对家的在头像下方、下家的在头像左侧）。
-  // 一组门子竖向堆叠成一摞（与手牌成比组一致）：从上往下数的第一张是"压在最下面"那张（只露上端字），
+  // 某家的比区：比区在牌桌上、各家自己的正前方（我的在手牌上方、对家的在头像下方、下家的在头像左侧）。
+  // 一组比竖向堆叠成一摞（与手牌成比组一致）：从上往下数的第一张是"压在最下面"那张（只露上端字），
   // 凑成这组的那张牌（吃进来的牌）就放在第一张；其余牌依次叠上来，最后一张完整可见；
-  // 多组门子从左到右排开（先形成的在左，下火组紧随主门子并带「下火」角标）。
-  // 我的门子区里额外放「刚摸到的牌」：标「摸」，放在门子右侧；可胡/可扫/可扫穿时亮起对应操作提示
+  // 多组比从左到右排开（先形成的在左，下火组紧随主比并带「下火」角标）。
+  // 我的比区里额外放「刚摸到的牌」：标「摸」，放在比右侧；可胡/可扫/可扫穿时亮起对应操作提示
   const meldZoneHTML = (seat: number): string => {
     const p = state.players[seat];
     if (!p) return '';
@@ -1263,8 +1263,8 @@ function render(state: GameState, events: { text: string }[]): void {
     const chips = p.melds.map((m) => {
       const label = MELD_LABELS[m.type] ?? '比';
       const mine = p.seat === me;
-      // 盖牌门子（扫 / 坎 / 扫穿）：不向其他玩家展示牌面 —— 对手的只显示盖着的牌背；
-      // 自己的本人能看牌面，但标「盖」提醒这是盖牌。其余门子（吃 / 碰 / 开舵 / 下火）直接亮出牌面
+      // 盖牌比（扫 / 坎 / 扫穿）：不向其他玩家展示牌面 —— 对手的只显示盖着的牌背；
+      // 自己的本人能看牌面，但标「盖」提醒这是盖牌。其余比（吃 / 碰 / 开舵 / 下火）直接亮出牌面
       const hideFaces = !!m.concealed && !mine;
       const cards = hideFaces
         ? meldStackCards(m).map(() => '<div class="card back"></div>').join('')
@@ -1279,9 +1279,9 @@ function render(state: GameState, events: { text: string }[]): void {
       return `<div class="${cls}" title="${windOf(state, p.seat)}家 · ${tag}${label}${coverNote}">${cards}${coverTag}${m.xiahuo ? '<span class="xiahuo-tag">下火</span>' : ''}</div>`;
     }).join('');
     const isEmpty = !p.melds.length && !showDrawn;
-    return `<div class="meld-zone seat-${view.rel(p.seat)} ${isEmpty ? 'empty' : ''} ${showDrawn ? 'has-drawn' : ''}" title="${windOf(state, p.seat)}家门子区">
+    return `<div class="meld-zone seat-${view.rel(p.seat)} ${isEmpty ? 'empty' : ''} ${showDrawn ? 'has-drawn' : ''}" title="${windOf(state, p.seat)}家比区">
       <span class="wind-tag">${windOf(state, p.seat)}</span>
-      <div class="meld-chips">${chips || (showDrawn ? '' : '<span class="zone-empty">门子</span>')}</div>
+      <div class="meld-chips">${chips || (showDrawn ? '' : '<span class="zone-empty">比</span>')}</div>
       ${drawnHTML}
     </div>`;
   };
@@ -1327,7 +1327,7 @@ function render(state: GameState, events: { text: string }[]): void {
   // 可碰/吃/扫/扫穿时，把手牌里会用到的那几张标出来：
   // 同一张牌可能同时参与多种动作（如可吃顺子又可吃一二三），用不同颜色的小标签区分；
   // 悬停动作按钮时再聚焦高亮该按钮对应的那几张牌。
-  // 同时建立「手牌 → 门子动作键」映射，支持直接点带角标的手牌执行对应门子（D-036）。
+  // 同时建立「手牌 → 比动作键」映射，支持直接点带角标的手牌执行对应比（D-036）。
   const marksByCard = new Map<string, { cls: string; label: string; hi: string[] }[]>();
   const meldActsByCard = new Map<string, string[]>();
   const addMark = (ids: string[], cls: string, label: string, hi: string, actKey?: string): void => {
@@ -1399,7 +1399,7 @@ function render(state: GameState, events: { text: string }[]): void {
     }
   }
 
-  // 自动按"比"分组：每 3-4 张码成一小堆，散牌单列；刚摸到的牌已单独显示在门子区，不再并入这里
+  // 自动按"比"分组：每 3-4 张码成一小堆，散牌单列；刚摸到的牌已单独显示在比区，不再并入这里
   const displayHand = myDrawn ? myPlayer.hand.filter((c) => c.id !== myDrawn.id) : myPlayer.hand;
   const groups = groupHand(displayHand);
   // 同牌组不可拆（D-030）：手上 ≥3 张同牌的一整组锁住，不能单独打出去 —— 标出来让玩家看得见
@@ -1413,13 +1413,13 @@ function render(state: GameState, events: { text: string }[]): void {
     const cards = g.cards.map((c) => {
       const lockN = lockSize.get(c.id) ?? 0;
       const meldActs = meldActsByCard.get(c.id) ?? [];
-      // 带门子角标的牌可点：直接执行对应门子（D-036）；锁定的牌仍不可点
+      // 带比角标的牌可点：直接执行对应比（D-036）；锁定的牌仍不可点
       const selectable = (canDiscard && !lockN) || (meldActs.length > 0 && !lockN);
       const selected = selectedCardId === c.id;
       const marks = marksByCard.get(c.id) ?? [];
       const markCls = marks.length ? `act-mark act-${marks[0].cls}` : '';
       const markAttr = marks.length ? ` data-hi="${marks.flatMap((m) => m.hi).join(' ')}"` : '';
-      // data-meld-act：点这张牌可执行的门子动作键（空格分隔），见 bindUI 的点牌处理
+      // data-meld-act：点这张牌可执行的比动作键（空格分隔），见 bindUI 的点牌处理
       const meldAttr = meldActs.length ? ` data-meld-act="${meldActs.join(' ')}"` : '';
       const markBadge = marks.length
         ? `<span class="act-badges">${marks.map((m) => `<span class="act-badge act-${m.cls}">${m.label}</span>`).join('')}</span>`
@@ -1437,7 +1437,7 @@ function render(state: GameState, events: { text: string }[]): void {
         '', markAttr + meldAttr, markBadge + lockBadge + recBadge,
       );
     }).join('');
-    // 整组都是锁住的同牌时，组名不再写「扫穿 / 坎」（还没成门子），直接说明是同牌不可拆
+    // 整组都是锁住的同牌时，组名不再写「扫穿 / 坎」（还没成比），直接说明是同牌不可拆
     const allLocked = g.cards.length > 0 && g.cards.every((c) => lockSize.has(c.id));
     const label = allLocked
       ? `${g.cards.length >= 4 ? '四张同牌' : '三张同牌'}`
@@ -1457,10 +1457,10 @@ function render(state: GameState, events: { text: string }[]): void {
   if (showActionBar) {
     actionHTML = '<div class="actions">';
     if (canHu) actionHTML += `<button class="hu${recBtn('hu') ? ' rec' : ''}" data-act="hu">胡${recBtn('hu') ? recTag : ''}</button>`;
-    // 强制门子：摸牌后的扫 / 扫穿 / 开舵，或响应时强制开舵（此时不提供碰）
+    // 强制比：摸牌后的扫 / 扫穿 / 开舵，或响应时强制开舵（此时不提供碰）
     if (meldAction) {
       const t = meldAction.type;
-      actionHTML += `<button class="${recBtn(t) ? 'rec' : ''}" data-act="${t}" data-hi="${t}">${MELD_BTN[t] ?? '门子'}${recBtn(t) ? recTag : ''}</button>`;
+      actionHTML += `<button class="${recBtn(t) ? 'rec' : ''}" data-act="${t}" data-hi="${t}">${MELD_BTN[t] ?? '比'}${recBtn(t) ? recTag : ''}</button>`;
     }
     if (canPeng) actionHTML += `<button class="${recBtn('peng') ? 'rec' : ''}" data-act="peng" data-hi="peng">碰${recBtn('peng') ? recTag : ''}</button>`;
     if (canChi) {
@@ -1567,7 +1567,7 @@ function render(state: GameState, events: { text: string }[]): void {
           <div class="my-zone">
             ${meldZoneHTML(me)}
             <div class="my-area ${myTurn ? 'active' : ''}">
-              <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${drawHintText ? `<b class="drawn-hint">${drawHintText}</b>` : ''}</span><span class="oil" title="门子 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
+              <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${drawHintText ? `<b class="drawn-hint">${drawHintText}</b>` : ''}</span><span class="oil" title="已成的比 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
               <div class="my-hand">${handHTML}</div>
             </div>
           </div>
@@ -1598,7 +1598,7 @@ function render(state: GameState, events: { text: string }[]): void {
       if (acts.length > 0 && acts.every((a) => a.type === 'pass')) submit(acts[0]);
     }, 300);
   }
-  // 强制门子：摸牌后能扫 / 扫穿 / 开舵就必须做（不能打牌、不能碰），自动执行（教学流程不自动执行）
+  // 强制比：摸牌后能扫 / 扫穿 / 开舵就必须做（不能打牌、不能碰），自动执行（教学流程不自动执行）
   if (!tutBoard && !pendingReveal && !isResponseTurn && forcedMeld) {
     window.setTimeout(() => {
       if (!game || game.state.phase !== 'discard' || game.state.currentSeat !== me) return;
@@ -1607,7 +1607,7 @@ function render(state: GameState, events: { text: string }[]): void {
       if (f) submit(f);
     }, 700);
   }
-  // 手牌全部成门子但油数不够胡时，重新摸一张（避免无牌可打、牌局卡住）
+  // 手牌全部成比但油数不够胡时，重新摸一张（避免无牌可打、牌局卡住）
   if (!tutBoard && !pendingReveal && !isResponseTurn && isMyTurn) {
     window.setTimeout(() => {
       if (!game || game.state.phase !== 'discard' || game.state.currentSeat !== me) return;
@@ -1619,7 +1619,7 @@ function render(state: GameState, events: { text: string }[]): void {
 
 function bindUI(humanActions: Action[]): void {
   const chiActions = humanActions.filter((a) => a.type === 'chi');
-  // 门子动作键 → 具体 Action：hu / peng / kan / saochuan / kaiduo / chi:<idx>
+  // 比动作键 → 具体 Action：hu / peng / kan / saochuan / kaiduo / chi:<idx>
   const meldActFromKey = (key: string): Action | undefined => {
     if (key === 'hu') return humanActions.find((a) => a.type === 'hu');
     if (key === 'peng') return humanActions.find((a) => a.type === 'peng');
@@ -1632,14 +1632,14 @@ function bindUI(humanActions: Action[]): void {
     hu: 0, kaiduo: 1, saochuan: 1, peng: 2, kan: 2, chi: 3,
   };
 
-  // 选牌出牌 / 点带角标的手牌直接做门子（D-036）
+  // 选牌出牌 / 点带角标的手牌直接做比（D-036）
   document.querySelectorAll('[data-card]').forEach((el) => {
     el.addEventListener('click', () => {
       const cardEl = el as HTMLElement;
       const id = cardEl.dataset.card!;
       const meldKeys = (cardEl.dataset.meldAct ?? '').split(' ').filter(Boolean);
       if (meldKeys.length) {
-        // 把这张牌可用的门子动作按优先级排序，取最高档
+        // 把这张牌可用的比动作按优先级排序，取最高档
         const acts = meldKeys.map(meldActFromKey).filter((a): a is Action => !!a);
         if (acts.length) {
           const bestTier = Math.min(...acts.map((a) => MELD_PRIORITY[a.type] ?? 9));
@@ -1760,8 +1760,8 @@ function submit(action: Action): void {
   playAISteps();
 }
 
-// 胡牌展示：把胡家的整套牌一小组一小组摊出来（桌上已亮门子 + 手牌拆出的门子），
-// 每组标出名称和胡数、胡牌张金框高亮、醒牌命中张青蓝框高亮（与胡牌张区分），方便各家核对
+// 胡牌展示：把胡家的整套牌一小组一小组摊出来（桌上已亮比 + 手牌拆出的比），
+// 每组标出名称和油数、胡牌张金框高亮、醒牌命中张青蓝框高亮（与胡牌张区分），方便各家核对
 function winPileHTML(m: Meld, winCard: Card | undefined, wakeHits: Map<string, { up: number; down: number }>): string {
   const name = `${MELD_LABELS[m.type] ?? '比'}${m.xiahuo ? ' · 下火' : ''}`;
   let wakeInPile = 0;
@@ -1778,7 +1778,7 @@ function winPileHTML(m: Meld, winCard: Card | undefined, wakeHits: Map<string, {
   </div>`;
 }
 
-// 醒牌命中索引：按牌 id 汇总各轮翻醒命中次数（续翻可能同一张多次计舵）
+// 醒牌命中索引：按牌 id 汇总各轮翻醒命中次数（续翻可能同一张多次计子）
 function buildWakeHitMap(rounds: WakeRound[]): Map<string, { up: number; down: number }> {
   const map = new Map<string, { up: number; down: number }>();
   for (const rd of rounds) {
@@ -1851,7 +1851,7 @@ function renderResult(state: GameState): void {
   const tableCount = tableMelds.reduce((n, m) => n + m.cards.length, 0);
   const handCount = handMelds.reduce((n, m) => n + m.cards.length, 0);
   const tableHTML = tableMelds.length
-    ? `<div class="win-row-label">桌上已亮 / 已盖门子 · ${tableCount} 张</div>
+    ? `<div class="win-row-label">桌上已亮 / 已盖的比 · ${tableCount} 张</div>
        <div class="win-piles">${tableMelds.map((m) => winPileHTML(m, r.winningCard, wakeHits)).join('')}</div>`
     : '';
   const handHTML = `<div class="win-row-label">手牌成比 · ${handCount} 张${r.winningCard ? '（金框为胡牌张）' : ''}</div>
@@ -1863,21 +1863,21 @@ function renderResult(state: GameState): void {
   const subText = r.winType === 'self-draw'
     ? '自摸 · 各家赔付'
     : `点炮${r.fromSeat !== undefined ? `（${r.fromSeat === me ? '你' : `${windOf(state, r.fromSeat)}家`}放炮）` : ''} · 放炮者双倍赔付`;
-  // 结算按「子」（桂林口径，即官方称的舵）：胡数先换算成子（10–14 胡 = 1 子、15–19 胡 = 2 子…）；
+  // 结算按「子」：油数先换算成子（10–14 油 = 1 子、15–19 油 = 2 子…）；
   // 自摸默认 +1 子，或开局选择自摸翻倍（每家按总子数 ×2 付）；点炮 ×2
   const selfDrawMode = r.selfDrawMode ?? state.config.selfDrawMode ?? 'plus-one';
   const payUnit = r.settleDuo * (r.winType === 'discard' ? 2 : 1);
   const duoHead = r.winType === 'self-draw'
     ? (selfDrawMode === 'double'
-      ? '胡数折算 · 自摸翻倍 ×2 → 每家付'
-      : `胡数折算${r.selfDrawDuo ? ` · 自摸 +${r.selfDrawDuo} 子` : ''} → 每家付`)
-    : '胡数折算 · 点炮 ×2 → 放炮者付';
+      ? '油数折算 · 自摸翻倍 ×2 → 每家付'
+      : `油数折算${r.selfDrawDuo ? ` · 自摸 +${r.selfDrawDuo} 子` : ''} → 每家付`)
+    : '油数折算 · 点炮 ×2 → 放炮者付';
   const duoLine = r.winType === 'self-draw'
     ? (selfDrawMode === 'double'
       ? `自摸翻倍 ×2 → <b>${r.totalDuo} 子 × 2 = ${r.settleDuo} 子</b>，每家付 ${r.settleDuo} 子`
       : `自摸 +${r.selfDrawDuo} 子 → 合计 <b>${r.settleDuo} 子</b>，每家付 ${r.settleDuo} 子`)
     : `点炮 ×2 → 放炮者付 <b>${r.settleDuo * 2} 子</b>`;
-  const convertLine = `底牌 ${r.baseOil} 胡${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 胡` : ''} = ${r.totalOil} 胡 → 折算 <b>${r.totalDuo} 子</b>`;
+  const convertLine = `底牌 ${r.baseOil} 油${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 油` : ''} = ${r.totalOil} 油 → 折算 <b>${r.totalDuo} 子</b>`;
 
   app.innerHTML = `
     <div class="screen setup result-screen"><div class="result">

@@ -103,7 +103,7 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
   switch (id) {
     // 第 3 课：轮到我出牌，打掉落单的小九
     case 'discard-basics': {
-      // 大字三张 = 起手的坎：三张同牌不可拆开，自动盖成门子（不是手里的散牌）
+      // 大字三张 = 起手的坎：三张同牌不可拆开，自动盖成比（不是手里的散牌）
       const kan = [f.make('upper', 3), f.make('upper', 3), f.make('upper', 3)];
       const hand0: Card[] = [
         f.make('lower', 1), f.make('lower', 2), f.make('lower', 3),       // 小一二三
@@ -185,7 +185,7 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
       });
     }
 
-    // 第 5 课 C：门子区已有碰（亮）的小五，又摸到第四张 → 开舵（四张全亮）
+    // 第 5 课 C：比区已有碰（亮）的小五，又摸到第四张 → 开舵（四张全亮）
     case 'kaiduo-case': {
       const a = f.make('lower', 5);
       const b = f.make('lower', 5);

@@ -21,7 +21,7 @@ export interface SeatSnapshot {
   handCount: number;
   meldCount: number;
   hand: string[];   // 当前手牌牌面（排序后）
-  melds: string[];  // 当前门子（类型 + 牌面）
+  melds: string[];  // 当前已有的比（类型 + 牌面）
 }
 
 // 起手手牌：按本局种子重建发牌得到，避免只记张数导致发牌类问题无从复现
@@ -150,7 +150,7 @@ export function formatBugReportMarkdown(r: BugReport, maxSteps?: number): string
     '',
     '### 各家概况',
     '',
-    '| 座位 | 称呼 | 桌上油 | 手牌数 | 门子组数 |',
+    '| 座位 | 称呼 | 桌上油 | 手牌数 | 比组数 |',
     '|---|---|---:|---:|---:|',
     ...r.seats.map((s) => `| ${s.seat} | ${s.name} | ${s.oil} | ${s.handCount} | ${s.meldCount} |`),
     '',
@@ -164,9 +164,9 @@ export function formatBugReportMarkdown(r: BugReport, maxSteps?: number): string
       ]
       : ['（无法复原：缺少种子或本局为教学预设局面）']),
     '',
-    '### 当前手牌与门子',
+    '### 当前手牌与比',
     '',
-    '| 座位 | 称呼 | 手牌 | 门子 |',
+    '| 座位 | 称呼 | 手牌 | 比 |',
     '|---|---|---|---|',
     ...r.seats.map((s) => `| ${s.seat} | ${s.name} | ${s.hand.join(' ') || '（空）'} | ${s.melds.join('；') || '无'} |`),
     '',

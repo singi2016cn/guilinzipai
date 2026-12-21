@@ -60,7 +60,7 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     expect(melds[0].type).toBe('big-small-pair');
   });
 
-  it('吃牌门子记下 claimedId：吃进来的牌 + 下火门子中同牌面的那张（界面压在最下面）', () => {
+  it('吃牌比记下 claimedId：吃进来的牌 + 下火比中同牌面的那张（界面压在最下面）', () => {
     const target = mk('lower', 4, 4);
     const eatenHand = [mk('lower', 5, 1), mk('lower', 6, 1)];
     const xiaohuoCards = [mk('lower', 4, 1), mk('lower', 5, 2), mk('lower', 6, 2)];
@@ -77,7 +77,7 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     expect(p0.melds[1].claimedId).toBe(xiaohuoCards[0].id);
   });
 
-  it('碰牌、自摸成门子也记下 claimedId（凑成门子的那张牌）', () => {
+  it('碰牌、自摸成比也记下 claimedId（凑成比的那张牌）', () => {
     // 碰：对家打出的牌是 target
     const target = mk('lower', 8, 9);
     const pengState = chiState([mk('lower', 8, 1), mk('lower', 8, 2), ...fillers()], target);
@@ -90,13 +90,13 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     expect(pengMeld.claimedId).toBe(target.id);
     expect(pengMeld.cards.find((c) => c.id === pengMeld.claimedId)).toBeDefined();
 
-    // 自摸成门子（扫/坎）：摸到的牌是 drawn
+    // 自摸成比（扫/坎）：摸到的牌是 drawn
     const base = createGame(
       { seed: 5, playerCount: 3, oilThreshold: 10, wakeMode: 'none' },
       { fixedDealer: 0 },
     );
     const drawn = mk('upper', 7, 9);
-    // 余牌刻意不成胡：否则「有胡必胡」（D-047）会让扫变成「胡」，测不到门子的 claimedId
+    // 余牌刻意不成胡：否则「有胡必胡」（D-047）会让扫变成「胡」，测不到比的 claimedId
     const rest = [
       mk('lower', 1, 1), mk('lower', 1, 2),
       mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 8, 1),
@@ -118,7 +118,7 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     expect(kanMeld.claimedId).toBe(drawn.id);
   });
 
-  it('吃进小四并完成下火：主门子 + 下火门子都进桌面，对应手牌移出，牌数不丢', () => {
+  it('吃进小四并完成下火：主比 + 下火比都进桌面，对应手牌移出，牌数不丢', () => {
     const target = mk('lower', 4, 4);
     const eatenHand = [mk('lower', 5, 1), mk('lower', 6, 1)];
     const xiaohuoCards = [mk('lower', 4, 1), mk('lower', 5, 2), mk('lower', 6, 2)];
@@ -165,7 +165,7 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     const res = applyAction(state, chi!);
     expect(res.error).toBeUndefined();
     const p0 = res.state.players[0];
-    // 主门子 1 组 + 下火 2 组
+    // 主比 1 组 + 下火 2 组
     expect(p0.melds).toHaveLength(3);
     const xh = p0.melds.filter((m) => m.xiahuo);
     expect(xh).toHaveLength(2);
@@ -214,7 +214,7 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
     expect(legalActions(state, 0).some((a) => a.type === 'chi')).toBe(false);
   });
 
-  it('下火的一二三也按门子计油（小字 3 油）', () => {
+  it('下火的一二三也按比计油（小字 3 油）', () => {
     const target = mk('lower', 1, 4);
     // 手里的同牌面小一只有两张（不足三张不锁），可以拿去下火
     const extra = [mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1)];

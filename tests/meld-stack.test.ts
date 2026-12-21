@@ -53,7 +53,7 @@ function chiAndStack(target: Card, hand: Card[]): { stacks: string[][]; melds: M
   return { stacks: melds.map((m) => meldStackCards(m).map((c) => c.id)), melds };
 }
 
-describe('门子堆叠顺序（D-033）', () => {
+describe('比堆叠顺序（D-033）', () => {
   it('吃顺子：吃进来的那张排在第一张（视觉上压在最下面）', () => {
     const target = mk('lower', 4, 1);
     const { stacks, melds } = chiAndStack(target, [mk('lower', 3, 1), mk('lower', 5, 1), mk('upper', 9, 1)]);
@@ -77,7 +77,7 @@ describe('门子堆叠顺序（D-033）', () => {
     expect(stacks[0][0]).toBe(target.id);
   });
 
-  it('下火：主门子与下火门子里，同牌面的那张都排在第一张', () => {
+  it('下火：主比与下火比里，同牌面的那张都排在第一张', () => {
     const target = mk('lower', 4, 1);
     const { stacks, melds } = chiAndStack(target, [
       mk('lower', 3, 1), mk('lower', 5, 1),
@@ -85,14 +85,14 @@ describe('门子堆叠顺序（D-033）', () => {
       mk('upper', 9, 1),
     ]);
     const xh = melds.find((m) => m.xiahuo);
-    expect(xh, '应当有下火门子').toBeTruthy();
+    expect(xh, '应当有下火比').toBeTruthy();
     const main = melds.find((m) => !m.xiahuo)!;
-    expect(meldStackCards(main)[0].id).toBe(target.id);      // 主门子：吃进来的那张
-    expect(meldStackCards(xh!)[0].id).toBe(xh!.claimedId);   // 下火门子：同牌面的那张
+    expect(meldStackCards(main)[0].id).toBe(target.id);      // 主比：吃进来的那张
+    expect(meldStackCards(xh!)[0].id).toBe(xh!.claimedId);   // 下火比：同牌面的那张
     expect(stacks.length).toBe(2);
   });
 
-  it('没有 claimedId（或它不在门子里）时回退成按牌面排序', () => {
+  it('没有 claimedId（或它不在比里）时回退成按牌面排序', () => {
     const cards = [mk('lower', 3, 1), mk('lower', 5, 1), mk('lower', 6, 1)];
     const noClaim = meldStackCards({ type: 'sequence', cards, concealed: false });
     expect(noClaim.map((c) => c.id)).toEqual(['lower3-1', 'lower5-1', 'lower6-1']);

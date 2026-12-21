@@ -7,13 +7,13 @@ const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
   color: [2, 7, 10].includes(r) ? 'red' : 'black',
 } as Card);
 
-// 门子区已有一个「开舵」（四张同牌）
+// 比区已有一个「开舵」（四张同牌）
 const fourKindMeld = (c: 'lower' | 'upper', r: number): Meld => ({
   type: 'kaiduo', concealed: false,
   cards: [mk(c, r, 1), mk(c, r, 2), mk(c, r, 3), mk(c, r, 4)],
 });
 
-// 构造：seat0 门子区若干门子、手牌若干，seat2 打出 target 触发响应
+// 构造：seat0 比区若干比、手牌若干，seat2 打出 target 触发响应
 function responseState(hand0: Card[], melds0: Meld[], target: Card): GameState {
   const base = createGame(
     { seed: 11, playerCount: 3, oilThreshold: 10, wakeMode: 'none' },
@@ -33,8 +33,8 @@ function responseState(hand0: Card[], melds0: Meld[], target: Card): GameState {
 }
 
 describe('重舵免弃牌（D-037）', () => {
-  it('响应开舵形成第二个四张门子 → 重舵免打，下家直接摸牌', () => {
-    // 门子区已有一个开舵（大玖×4）；手里三张小五，别人打出第四张小五 → 开舵
+  it('响应开舵形成第二个四张比 → 重舵免打，下家直接摸牌', () => {
+    // 比区已有一个开舵（大玖×4）；手里三张小五，别人打出第四张小五 → 开舵
     const target = mk('lower', 5, 4);
     const hand0 = [
       mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3),
@@ -51,14 +51,14 @@ describe('重舵免弃牌（D-037）', () => {
     expect(r.state.phase).toBe('discard');
     expect(r.state.lastDraw?.seat).toBe(1);
     expect(r.events.some((e) => e.type === 'chongduo')).toBe(true);
-    // seat0 门子区有两个四张门子
+    // seat0 比区有两个四张比
     const p0 = r.state.players[0];
     expect(p0.melds.filter((m) => m.cards.length === 4)).toHaveLength(2);
   });
 
-  it('只有一个四张门子（单舵）时照常打牌，不免弃牌', () => {
-    // 门子区已有一个开舵；手里三张小五 + 别人打第四张 → 开舵后就是第二个四张门子 = 重舵
-    // 这里改为：门子区无四张门子，手里三张小五开舵 → 只有 1 个四张门子 → 照常打
+  it('只有一个四张比（单舵）时照常打牌，不免弃牌', () => {
+    // 比区已有一个开舵；手里三张小五 + 别人打第四张 → 开舵后就是第二个四张比 = 重舵
+    // 这里改为：比区无四张比，手里三张小五开舵 → 只有 1 个四张比 → 照常打
     const target = mk('lower', 5, 4);
     const hand0 = [
       mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3),
@@ -75,7 +75,7 @@ describe('重舵免弃牌（D-037）', () => {
   });
 
   it('起手自带重舵（chongduoFromStart）：非听牌时照常打牌', () => {
-    // 门子区已有两个开舵 → 重舵；但座位在 chongduoFromStart 中 → 需听牌才免打
+    // 比区已有两个开舵 → 重舵；但座位在 chongduoFromStart 中 → 需听牌才免打
     const target = mk('lower', 5, 4);
     const hand0 = [
       mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3),
@@ -92,8 +92,8 @@ describe('重舵免弃牌（D-037）', () => {
     expect(r.events.some((e) => e.type === 'chongduo')).toBe(false);
   });
 
-  it('非起手自带的重舵：响应阶段门子区接第四张成扫穿也免弃牌', () => {
-    // 门子区已有一个开舵（大玖×4）+ 一个坎（小三×3 盖）；别人打出第四张小三 → 扫穿
+  it('非起手自带的重舵：响应阶段比区接第四张成扫穿也免弃牌', () => {
+    // 比区已有一个开舵（大玖×4）+ 一个坎（小三×3 盖）；别人打出第四张小三 → 扫穿
     const target = mk('lower', 3, 4);
     const kan: Meld = { type: 'kan', concealed: true, cards: [mk('lower', 3, 1), mk('lower', 3, 2), mk('lower', 3, 3)] };
     const hand0 = [
@@ -108,7 +108,7 @@ describe('重舵免弃牌（D-037）', () => {
     expect(r.events.some((e) => e.type === 'chongduo')).toBe(true);
   });
 
-  it('自摸成门子形成重舵（摸第四张成扫穿）→ 免弃牌，下家直接摸牌', () => {
+  it('自摸成比形成重舵（摸第四张成扫穿）→ 免弃牌，下家直接摸牌', () => {
     const drawn = mk('lower', 5, 4);
     const base = createGame(
       { seed: 11, playerCount: 3, oilThreshold: 10, wakeMode: 'none' },
@@ -135,7 +135,7 @@ describe('重舵免弃牌（D-037）', () => {
   });
 
   it('起手自带重舵 + 听牌：听牌时免弃牌，下家直接摸牌', () => {
-    // 门子区两个扫穿（大字，油数充足）；手牌小一、小二（听小三成一二三）+ 小九对将 → 听牌
+    // 比区两个扫穿（大字，油数充足）；手牌小一、小二（听小三成一二三）+ 小九对将 → 听牌
     const target = mk('lower', 5, 4);
     const hand0 = [
       mk('lower', 1, 1), mk('lower', 2, 1),
@@ -146,7 +146,7 @@ describe('重舵免弃牌（D-037）', () => {
     const saochuan2: Meld = { type: 'saochuan', concealed: true, cards: [mk('upper', 6, 1), mk('upper', 6, 2), mk('upper', 6, 3), mk('upper', 6, 4)] };
     const state = responseState(hand0, [saochuan1, saochuan2], target);
     state.chongduoFromStart = [0];
-    // 用开舵动作触发：接第四张小五成第二个... 这里门子区已有两个四张门子，开舵后是第三个
+    // 用开舵动作触发：接第四张小五成第二个... 这里比区已有两个四张比，开舵后是第三个
     const kai = legalActions(state, 0).find((a) => a.type === 'kaiduo');
     expect(kai).toBeDefined();
     const r = applyAction(state, kai!);

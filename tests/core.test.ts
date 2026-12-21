@@ -104,7 +104,7 @@ describe('胡牌判定', () => {
   const cfg = { ...DEFAULT_CONFIG, oilThreshold: 10 };
 
   it('T-05 手牌全成比且油数达标才能胡', () => {
-    // 每个用例都带一对将（小一×2），构成合法胡牌结构（门子 + 恰好一对将，D-034）
+    // 每个用例都带一对将（小一×2），构成合法胡牌结构（比 + 恰好一对将，D-034）
     // 小字坎(3)+小字坎(3)+将(0)=6 胡 < 10，不胡
     const low = mkCards([
       ['lower', 5], ['lower', 5], ['lower', 5],
@@ -140,7 +140,7 @@ describe('胡牌判定', () => {
     expect(checkWin({ seat: 0, hand, melds: [], online: true, isHost: true, isDealer: true }, cfg).canWin).toBe(false);
   });
 
-  it('T-05c 无将不可胡：全部门子、没有一对将时油数再高也不胡（D-034）', () => {
+  it('T-05c 无将不可胡：全部比、没有一对将时油数再高也不胡（D-034）', () => {
     // 6 张 = 两组坎、无将：旧实现会误判成胡（油数 12 达标），修复后必须不胡
     const noPair = mkCards([
       ['upper', 5], ['upper', 5], ['upper', 5],
@@ -162,7 +162,7 @@ describe('胡牌判定', () => {
 describe('翻醒与多家胡', () => {
   const cfg = { ...DEFAULT_CONFIG, wakeMode: 'up-down' as const };
 
-  it('T-13 翻小四：小三下醒、小五上醒，每张 +1 舵(5 胡)；大写同数不算', () => {
+  it('T-13 翻小四：小三下醒、小五上醒，每张 +1 子(5 油)；大写同数不算', () => {
     const winner = {
       seat: 0,
       hand: mkCards([['lower', 3], ['lower', 3], ['lower', 5], ['upper', 3], ['upper', 5]]),
@@ -234,7 +234,7 @@ describe('翻醒与多家胡', () => {
     expect(r.wakeCards.length).toBe(0);
   });
 
-  it('胡数折算舵：每 5 胡 = 1 舵，逢 5 进 1，10 胡起胡对应 1 舵', () => {
+  it('油数折算子：每 5 油 = 1 子，逢 5 进 1，10 油起胡对应 1 子', () => {
     expect(toDuo(9)).toBe(0);
     for (const oil of [10, 11, 12, 13, 14]) expect(toDuo(oil)).toBe(1);
     for (const oil of [15, 16, 17, 18, 19]) expect(toDuo(oil)).toBe(2);
@@ -253,7 +253,7 @@ describe('翻醒与多家胡', () => {
 describe('游戏流程与配置', () => {
   it('牌数守恒：定庄抽的牌不算在本局内，手牌 + 牌墙仍是完整 80 张', () => {
     const g = createGame({ seed: 7 });
-    // 起手三张同牌会自动成坎（盖）放进门子区，所以牌要连门子一起算
+    // 起手三张同牌会自动成坎（盖）放进比区，所以牌要连比一起算
     const inHands = g.players.reduce((s, p) => s + p.hand.length + p.melds.reduce((n, m) => n + m.cards.length, 0), 0);
     expect(inHands + g.wall.length).toBe(80);
     const deckIds = new Set([
@@ -267,7 +267,7 @@ describe('游戏流程与配置', () => {
     }
     const dealer = g.players.find((p) => p.isDealer)!;
     expect(g.players.filter((p) => p.isDealer).length).toBe(1);
-    // 庄家多一张（挡底）：按手牌 + 门子的总张数比
+    // 庄家多一张（挡底）：按手牌 + 比的总张数比
     const held = (p: typeof dealer) => p.hand.length + p.melds.reduce((n, m) => n + m.cards.length, 0);
     expect(held(dealer)).toBe(held(g.players.find((p) => !p.isDealer)!) + 1);
     expect(g.currentSeat).toBe(dealer.seat);
@@ -366,7 +366,7 @@ describe('游戏流程与配置', () => {
     expect(setConfig(lobby, { selfDrawMode: 'double' }).config.selfDrawMode).toBe('double');
   });
 
-  it('起胡数最少 10 油：低于 10 的配置按 10 处理', () => {
+  it('起胡油数最少 10 油：低于 10 的配置按 10 处理', () => {
     const g = createGame({ seed: 1, oilThreshold: 5 });
     expect(g.config.oilThreshold).toBe(10);
     const lobby = { ...g, phase: 'lobby' as const };

@@ -2,15 +2,15 @@ import type { Card, GameConfig, Meld, PlayerState, Card as CardT, WakeHit, WakeR
 import { identifyMelds, lockedSameGroups, sumOil, type MeldOption } from './melds';
 import { sameCard } from './cards';
 
-// 将一个门子规范化为 Meld
+// 将一个比规范化为 Meld
 function toMeld(opt: MeldOption): Meld {
   return { type: opt.type, cards: opt.cards, concealed: opt.concealed };
 }
 
-// 深度优先：把牌全部拆成"比"（3 张门子或 4 张的舵），外加恰好一对同牌作将（将可在任意位置）。
+// 深度优先：把牌全部拆成"比"（3 张的比或 4 张的比），外加恰好一对同牌作将（将可在任意位置）。
 // 返回油数最高的拆法（供胡牌判定与结算展示共用）；拆不出来返回 null。
-// 同牌 ≥3 张的一组不可拆开（D-030）：只能整组成门子（三张→坎，四张→扫穿），
-// 不能拆成「一对 + 一张散牌」，也不能拆出其中一张去凑别的门子。
+// 同牌 ≥3 张的一组不可拆开（D-030）：只能整组成比（三张→坎，四张→扫穿），
+// 不能拆成「一对 + 一张散牌」，也不能拆出其中一张去凑别的比。
 function decompose(cards: Card[]): Meld[] | null {
   const memo = new Map<string, Meld[] | null>();
 
@@ -20,7 +20,7 @@ function decompose(cards: Card[]): Meld[] | null {
   for (const group of lockedGroups) {
     for (const c of group) lockedIds.add(c.id);
   }
-  // 候选门子是否把某个同牌组拆开了（用掉其中一部分，但组里还剩牌）
+  // 候选比是否把某个同牌组拆开了（用掉其中一部分，但组里还剩牌）
   const splitsLockedGroup = (opt: MeldOption, pool: Card[]): boolean => {
     const used = new Set(opt.cards.map((c) => c.id));
     for (const group of lockedGroups) {
@@ -34,7 +34,7 @@ function decompose(cards: Card[]): Meld[] | null {
 
   const solve = (pool: Card[], pairAllowed: boolean): Meld[] | null => {
     // 胡牌必须恰好一对将（D-034）：牌池清空时，只有已经用过将（pairAllowed 已置 false）
-    // 才算合法拆法；若全程没用将（全是门子）则返回 null —— 否则「6 张牌两组坎」也会被误判成胡。
+    // 才算合法拆法；若全程没用将（全是比）则返回 null —— 否则「6 张牌两组坎」也会被误判成胡。
     if (pool.length === 0) return pairAllowed ? null : [];
     // pool 始终保持按 id 升序（过滤时不变），key 无需再排序，降低每次递归的开销
     const key = `${pairAllowed ? 1 : 0}|${pool.map((c) => c.id).join(',')}`;
@@ -74,7 +74,7 @@ function decompose(cards: Card[]): Meld[] | null {
 
     if (pool.length >= 3) {
       const first = pool[0];
-      // 只枚举包含第一张牌的门子，避免重复搜索
+      // 只枚举包含第一张牌的比，避免重复搜索
       const candidates: MeldOption[] = [];
       // 同牌组合（4 张 / 3 张）
       const same = pool.filter((c) => sameCard(c, first));
@@ -86,7 +86,7 @@ function decompose(cards: Card[]): Meld[] | null {
         candidates.push({ type: 'kan', cards: same.slice(0, 3), concealed: true });
         candidates.push({ type: 'peng', cards: same.slice(0, 3), concealed: false });
       }
-      // 三张门子（顺子/一二三/二七十/大小搭）：第一张 + 其余任意两张
+      // 三张比（顺子/一二三/二七十/大小搭）：第一张 + 其余任意两张
       for (let i = 1; i < pool.length; i++) {
         for (let j = i + 1; j < pool.length; j++) {
           for (const m of identifyMelds([first, pool[i], pool[j]])) {
@@ -98,7 +98,7 @@ function decompose(cards: Card[]): Meld[] | null {
 
       const seen = new Set<string>();
       for (const opt of candidates) {
-        // 同牌组不可拆开：只允许整组成门子（三张→坎/碰，四张→扫穿/开舵）
+        // 同牌组不可拆开：只允许整组成比（三张→坎/碰，四张→扫穿/开舵）
         if (splitsLockedGroup(opt, pool)) continue;
         const ckey = `${opt.type}:${opt.cards.map((c) => c.id).sort().join(',')}`;
         if (seen.has(ckey)) continue;
@@ -126,7 +126,7 @@ export interface WinCheckResult {
 // 胡牌判定：手牌必须全部成"比"，加上副露油数达到门槛
 export function checkWin(player: PlayerState, config: GameConfig): WinCheckResult {
   const melds = decompose(player.hand);
-  const meldOil = sumOil(player.melds); // 已亮/已盖门子的油数始终计入
+  const meldOil = sumOil(player.melds); // 已亮/已盖比的油数始终计入
   if (!melds) return { canWin: false, melds: [], oil: meldOil };
   const all = [...player.melds, ...melds];
   const oil = sumOil(all);
@@ -138,11 +138,11 @@ export function checkSelfDraw(player: PlayerState, drawn: Card, config: GameConf
   return checkWin({ ...player, hand: [...player.hand, drawn] }, config);
 }
 
-// 吃/碰一张牌后形成的门子 + 剩余手牌能否成胡
+// 吃/碰一张牌后形成的比 + 剩余手牌能否成胡
 export function checkClaimWin(player: PlayerState, claimMeld: Meld, config: GameConfig): WinCheckResult {
   const result = checkWin(player, config);
   if (!result.canWin) return result;
-  // 吃碰后门子固定，需重新校验剩余手牌能全部分解
+  // 吃碰后比固定，需重新校验剩余手牌能全部分解
   const used = new Set(claimMeld.cards.map((c) => c.id));
   const rest = player.hand.filter((c) => !used.has(c.id));
   const restMelds = decompose(rest);
@@ -153,7 +153,7 @@ export function checkClaimWin(player: PlayerState, claimMeld: Meld, config: Game
 }
 
 // 上下翻醒：醒牌点数 +1 为上醒、-1 为下醒，分大小写套系（小写只命中同大小写，D-015），
-// 每张同牌 +1 舵(5 胡)，凑 4 同大小写续翻
+// 每张同牌 +1 子(5 油)，凑 4 同大小写续翻
 export function applyWake(
   winner: PlayerState,
   wakeCard: CardT,

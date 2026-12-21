@@ -4,7 +4,7 @@ import { identifyMelds } from '../core/melds';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
-// 评估一张手牌的"有用度"：能与多少其他牌组成门子
+// 评估一张手牌的"有用度"：能与多少其他牌组成比
 function cardUsefulness(hand: Card[], card: Card): number {
   let score = 0;
   // 同牌面张数（含自己：单张给基础分 2，一对给 5，三张给 8）
@@ -57,7 +57,7 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
       return legal.find((a) => a.type === 'pass')!;
     }
     if (forced.length) return forced[0];
-    // 普通/困难：下家吃牌成特殊门子才吃
+    // 普通/困难：下家吃牌成特殊比才吃
     const chi = legal.filter((a) => a.type === 'chi' && (a.meldType === 'one-two-three' || a.meldType === 'two-seven-ten'));
     if (chi.length) return chi[0];
     return legal.find((a) => a.type === 'pass')!;

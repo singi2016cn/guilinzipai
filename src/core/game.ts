@@ -62,8 +62,8 @@ function drawDealer(deck: Card[], playerCount: number): DealerDraw {
 }
 
 // 起手同牌不可拆（D-030）：
-//   - 三张同牌：发牌后自动成坎（盖）放进门子区，这三张不在手牌里，不会被拆开打出去；
-//   - 四张同牌：直接留在手上（不自动扫穿、不进门子区），整组锁住：
+//   - 三张同牌：发牌后自动成坎（盖）放进比区，这三张不在手牌里，不会被拆开打出去；
+//   - 四张同牌：直接留在手上（不自动扫穿、不进比区），整组锁住：
 //     不能拆开打、不能拆成将、不能拿去吃 / 下火；胡牌拆解时整组算一个扫穿。
 function autoFormInitialMelds(cards: Card[]): { hand: Card[]; melds: Meld[] } {
   const melds: Meld[] = [];
@@ -73,7 +73,7 @@ function autoFormInitialMelds(cards: Card[]): { hand: Card[]; melds: Meld[] } {
       melds.push({ type: 'kan', cards: sortHand(arr), concealed: true });
       for (const c of arr) used.add(c.id);
     }
-    // 四张同牌：留在手上（玩家自己决定什么时候亮 / 扫穿），不进门子区
+    // 四张同牌：留在手上（玩家自己决定什么时候亮 / 扫穿），不进比区
   }
   return { hand: sortHand(cards.filter((c) => !used.has(c.id))), melds };
 }
@@ -86,7 +86,7 @@ export function createGame(
   const raw: GameConfig = { ...DEFAULT_CONFIG, ...config };
   const cfg: GameConfig = {
     ...raw,
-    // 起胡数最少 10 油，低于下限一律按 10 处理
+    // 起胡油数最少 10 油，低于下限一律按 10 处理
     oilThreshold: Math.max(MIN_OIL_THRESHOLD, Math.floor(raw.oilThreshold)),
   };
   // 整副 80 张先洗一次：定庄时从这 80 张里抽牌比大小
@@ -145,7 +145,7 @@ export function createGame(
 export function setConfig(state: GameState, patch: Partial<GameConfig>): GameState {
   if (state.phase !== 'lobby') return state;
   const next = { ...state.config, ...patch };
-  // 起胡数最少 10 油
+  // 起胡油数最少 10 油
   next.oilThreshold = Math.max(MIN_OIL_THRESHOLD, Math.floor(next.oilThreshold));
   return { ...state, config: next };
 }
@@ -165,7 +165,7 @@ function drawOne(state: GameState): ApplyResult {
   };
 }
 
-// 重舵（D-037）：门子区有「整组同牌面」的四张门子（开舵 kaiduo / 扫穿 saochuan）≥2 组。
+// 重舵（D-037）：比区有「整组同牌面」的四张比（开舵 kaiduo / 扫穿 saochuan）≥2 组。
 // 桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——重舵者动作后免弃牌，下一家直接摸牌。
 function isChongduo(melds: Meld[]): boolean {
   const fourKinds = melds.filter((m) => m.cards.length === 4
@@ -173,7 +173,7 @@ function isChongduo(melds: Meld[]): boolean {
   return fourKinds.length >= 2;
 }
 
-// 听牌：手牌（含门子区油数）再加某一张牌即可胡。用于起手自带重舵者的免弃牌判定。
+// 听牌：手牌（含比区油数）再加某一张牌即可胡。用于起手自带重舵者的免弃牌判定。
 function isTenpai(state: GameState, seat: number): boolean {
   const player = state.players[seat];
   // 对齐 4 张同牌锁组：逐一试探 20 种牌面各一张，加进手牌能否成胡
@@ -188,7 +188,7 @@ function isTenpai(state: GameState, seat: number): boolean {
   return false;
 }
 
-// 做完门子动作后是否免弃牌（重舵免打，D-037）：
+// 做完比动作后是否免弃牌（重舵免打，D-037）：
 //  - 非起手自带重舵：一旦重舵即免打；
 //  - 起手自带重舵（chongduoFromStart）：照常打牌，仅当听牌时才免打。
 function shouldSkipDiscardAfterMeld(state: GameState, seat: number): boolean {
@@ -203,9 +203,9 @@ function matchesExcluding(hand: Card[], target: Card, excludeId?: string): Card[
   return hand.filter((c) => sameCard(c, target) && c.id !== excludeId);
 }
 
-// 门子区里「整组同牌面」的门子（碰 / 坎 / 开舵 / 扫穿）：
+// 比区里「整组同牌面」的比（碰 / 坎 / 开舵 / 扫穿）：
 // 组内至少 3 张与 target 同牌面、且整组都是这个牌面，才能接上第四张
-// （盖的接盖成扫穿、亮的接亮成开舵）；像「一二三」这种混合门子不能接。
+// （盖的接盖成扫穿、亮的接亮成开舵）；像「一二三」这种混合比不能接。
 function sameFaceMeld(melds: Meld[], target: Card): Meld | undefined {
   return melds.find((m) => {
     const sameFace = m.cards.filter((c) => sameCard(c, target));
@@ -213,11 +213,11 @@ function sameFaceMeld(melds: Meld[], target: Card): Meld | undefined {
   });
 }
 
-// 摸牌后的强制门子（扫 / 扫穿 / 开舵）：
-// - 门子区已有同牌面的门子（碰=亮 / 扫=盖）又摸到第四张 → 盖着接成扫穿、亮着接成开舵
+// 摸牌后的强制比（扫 / 扫穿 / 开舵）：
+// - 比区已有同牌面的比（碰=亮 / 扫=盖）又摸到第四张 → 盖着接成扫穿、亮着接成开舵
 // - 手牌（含刚摸的）凑够三张同牌 → 扫（盖）；凑够四张 → 扫穿（盖）
 // 强制动作一旦成立就只剩这一个选项：不能打牌（也就不能把这张牌打出去让别人碰），
-// 优先级高于碰 —— 见 D-029；同牌组不可拆开（手上有三张以上同牌就必须整组成门子）—— 见 D-030
+// 优先级高于碰 —— 见 D-029；同牌组不可拆开（手上有三张以上同牌就必须整组成比）—— 见 D-030
 function forcedMeldAction(state: GameState, seat: number): Action | null {
   const player = state.players[seat];
   if (!player) return null;
@@ -225,16 +225,16 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
   if (drawn) {
     const sameMeld = sameFaceMeld(player.melds, drawn);
     if (sameMeld) {
-      // 门子区已有同牌面的门子：盖的（扫）接成扫穿，亮的（碰）接成开舵
+      // 比区已有同牌面的比：盖的（扫）接成扫穿，亮的（碰）接成开舵
       return sameMeld.concealed
         ? { type: 'saochuan', seat, cardId: drawn.id }
         : { type: 'kaiduo', seat, cardId: drawn.id };
     }
   }
-  // 手里已有三张以上同牌：这一组不能拆开，只能整组成门子（D-030）
+  // 手里已有三张以上同牌：这一组不能拆开，只能整组成比（D-030）
   const groups = [...lockedSameGroups(player.hand).values()];
   if (drawn) {
-    // 本次摸到的牌补足了这一组：立刻成门子（摸到第四张 → 扫穿，摸到第三张 → 坎）
+    // 本次摸到的牌补足了这一组：立刻成比（摸到第四张 → 扫穿，摸到第三张 → 坎）
     for (const arr of groups) {
       if (!arr.some((c) => c.id === drawn.id)) continue;
       if (arr.length >= 4) return { type: 'saochuan', seat, cardId: drawn.id };
@@ -246,7 +246,7 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
     if (arr.length === 3) return { type: 'kan', seat, cardId: arr[0].id };
   }
   // 起手带来的四张同牌留在手上（不自动扫穿），可以一直拿着；
-  // 但手上只剩锁住的同牌组（一张都打不出去）时必须整组成门子，否则这一手无法继续
+  // 但手上只剩锁住的同牌组（一张都打不出去）时必须整组成比，否则这一手无法继续
   const locked = lockedCardIds(player.hand);
   if (player.hand.length > 0 && player.hand.every((c) => locked.has(c.id))) {
     for (const arr of groups) {
@@ -256,8 +256,8 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
   return null;
 }
 
-// 自摸门子（扫 / 扫穿 / 开舵）落到玩家身上：把手上这几张整组取出；门子区已有同牌面门子时，
-// 摸到的第四张接成四张并接替原门子。applyAction 执行门子与 legalActions 试算「不开招也能胡」共用（D-047）。
+// 自摸比（扫 / 扫穿 / 开舵）落到玩家身上：把手上这几张整组取出；比区已有同牌面比时，
+// 摸到的第四张接成四张并接替原比。applyAction 执行比与 legalActions 试算「不开舵也能胡」共用（D-047）。
 function applySelfMeld(
   player: PlayerState,
   action: Action,
@@ -288,7 +288,7 @@ function applySelfMeld(
   };
 }
 
-// 试算强制门子并入后的玩家手牌，用于判断能否「不开招直接胡」（D-047）
+// 试算强制比并入后的玩家手牌，用于判断能否「不开舵直接胡」（D-047）
 function previewSelfMeld(player: PlayerState, forced: Action): PlayerState | null {
   const target = player.hand.find((c) => c.id === forced.cardId);
   if (!target) return null;
@@ -302,24 +302,24 @@ export function legalActions(state: GameState, seat: number): Action[] {
 
   if (state.phase === 'discard') {
     if (state.currentSeat !== seat) return [];
-    // 手牌全部成门子（手里一张牌都没有了）：全门子没有「将」，按 D-034 不构成胡牌，
-    // 因此改为摸一张继续（避免无牌可打）；若将来规则允许「全门子胡」可在此恢复 checkWin 判定。
+    // 手牌全部成比（手里一张牌都没有了）：全比没有「将」，按 D-034 不构成胡牌，
+    // 因此改为摸一张继续（避免无牌可打）；若将来规则允许「全比胡」可在此恢复 checkWin 判定。
     if (player.hand.length === 0) {
       if (checkWin(player, state.config).canWin) return [{ type: 'hu', seat, cardId: '' }];
       return [{ type: 'draw', seat }];
     }
     const actions: Action[] = [];
     const drawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
-    // 有胡必胡，且胡优先于强制门子（D-047）：手牌本身已成胡时只给「胡」，
-    // 不会因为刚摸到的牌能扫 / 开舵就被拖去开招，更不能只给打牌。
+    // 有胡必胡，且胡优先于强制比（D-047）：手牌本身已成胡时只给「胡」，
+    // 不会因为刚摸到的牌能扫 / 开舵就被拖去开舵，更不能只给打牌。
     if (checkWin(player, state.config).canWin) {
       return [{ type: 'hu', seat, cardId: drawn?.id ?? '' }];
     }
     // 强制动作：扫 / 扫穿 / 开舵 —— 能做就必须做，不能打牌
     const forced = forcedMeldAction(state, seat);
     if (forced) {
-      // 摸到的牌本来要成强制门子，但把这组门子并进去之后手牌正好成胡：
-      // 可以不开招直接胡，油数照算（门子照样计入油数，D-047）
+      // 摸到的牌本来要成强制比，但把这组比并进去之后手牌正好成胡：
+      // 可以不开舵直接胡，油数照算（原来的比照样计入油数，D-047）
       const preview = previewSelfMeld(player, forced);
       if (preview && checkWin(preview, state.config).canWin) {
         return [{ type: 'hu', seat, cardId: drawn?.id ?? '' }];
@@ -327,7 +327,7 @@ export function legalActions(state: GameState, seat: number): Action[] {
       return [forced];
     }
     // 自摸吃（问题 #2）：自己刚摸到的牌 + 手里另外两张能成顺子 / 一二三 / 二七十 / 大小搭时，
-    // 可以把这三张亮成门子（与吃上家弃牌用同一套 chiOptions，只是牌来自自己的摸牌）。
+    // 可以把这三张亮成比（与吃上家弃牌用同一套 chiOptions，只是牌来自自己的摸牌）。
     // 吃是可选动作，与打牌并存：玩家可选择吃不打，也可选择打牌不吃。
     if (drawn) {
       const others = player.hand.filter((c) => c.id !== drawn.id);
@@ -359,7 +359,7 @@ export function legalActions(state: GameState, seat: number): Action[] {
     if (checkWin({ ...player, hand: [...player.hand, target] }, state.config).canWin) {
       actions.push({ type: 'hu', seat, cardId: target.id });
     }
-    // 门子区已有同牌面门子时，这张弃牌接上去：盖的（坎 / 扫穿）接盖成扫穿、亮的（碰 / 开舵）接亮成开舵
+    // 比区已有同牌面比时，这张弃牌接上去：盖的（坎 / 扫穿）接盖成扫穿、亮的（碰 / 开舵）接亮成开舵
     const sameMeld = sameFaceMeld(player.melds, target);
     if (sameMeld) {
       actions.push({
@@ -409,7 +409,7 @@ function commitClaim(
       ? {
         ...p,
         hand: sortHand(removeCards(p.hand, usedIds)),
-        // consumed：门子区原有的同牌面门子被新门子接替（如坎接第四张成扫穿）
+        // consumed：比区原有的同牌面比被新比接替（如坎接第四张成扫穿）
         melds: consumed
           ? [...p.melds.filter((m) => m !== consumed), ...allMelds]
           : [...p.melds, ...allMelds],
@@ -432,7 +432,7 @@ function commitClaim(
     type: action.type, seat: action.seat,
     text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}`,
   };
-  // 重舵免弃牌：响应门子动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
+  // 重舵免弃牌：响应比动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
   if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
     const advanced = skipToNextDraw(nextState, action.seat);
     return {
@@ -464,8 +464,8 @@ function advanceIfResponseOver(state: GameState): ApplyResult | null {
   });
 }
 
-// 重舵免弃牌（D-037）：门子动作后若形成重舵，跳过打牌，直接由该玩家的下家摸牌。
-// 在「门子动作已完成、本应进入 discard」的状态上调用；返回推进后的结果。
+// 重舵免弃牌（D-037）：比动作后若形成重舵，跳过打牌，直接由该玩家的下家摸牌。
+// 在「比动作已完成、本应进入 discard」的状态上调用；返回推进后的结果。
 function skipToNextDraw(state: GameState, seat: number): ApplyResult {
   const drawer = nextSeat(seat, state.config.playerCount);
   return drawOne({
@@ -494,7 +494,7 @@ function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'dis
     ? applyWake(checkPlayer, wakeCard, wall, state.config)
     : { wakeCards: [], wakeOil: 0, wall, wakeRounds: [] };
   const totalOil = check.oil + wake.wakeOil;
-  // 结算按「子」（桂林口径，即官方所称的舵）：胡数先折子（每 5 胡 = 1 子，逢 5 进 1，10 胡起胡对应 1 子）；
+  // 结算按「子」：油数先折子（每 5 油 = 1 子，逢 5 进 1，10 油起胡对应 1 子）；
   // 翻醒每张 +1 子（+5 胡）；自摸默认 +1 子、可开局配置为自摸翻倍（每家按总子数 ×2 付）；点炮由放炮者按双倍赔付
   const baseDuo = toDuo(check.oil);
   const wakeDuo = wake.wakeOil / 5;
@@ -515,7 +515,7 @@ function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'dis
     payouts.push({ from: p.seat, to: winner, amount: settleDuo * multiplier });
   }
 
-  // 胡牌展示：桌上已有门子原样保留，手牌拆解出的门子（含一对将）逐组列出
+  // 胡牌展示：桌上已有比原样保留，手牌拆解出的比（含一对将）逐组列出
   const tableMelds = player.melds.map((m) => ({ ...m, cards: m.cards.slice() }));
   const winningCard = winType === 'discard' ? discardCard : state.lastDraw?.card;
   const winInfo: WinInfo = {
@@ -539,7 +539,7 @@ function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'dis
     },
     events: [{
       type: 'hu', seat: winner,
-      text: `座位 ${winner} 胡牌：${totalOil} 胡 = ${totalDuo} 子`
+      text: `座位 ${winner} 胡牌：${totalOil} 油 = ${totalDuo} 子`
         + (isSelfDraw
           ? (selfDrawMode === 'double'
             ? `，自摸翻倍 ×2，每家付 ${settleDuo} 子`
@@ -582,8 +582,8 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
     }
     case 'hu': {
       if (state.phase === 'discard') {
-        // 不开招也能胡（D-047）：摸到的牌本来要成强制门子，但并进去之后手牌正好成胡——
-        // 胡牌时先把这组门子并进手牌/门子区（油数照算），再按自摸结算
+        // 不开舵也能胡（D-047）：摸到的牌本来要成强制比，但并进去之后手牌正好成胡——
+        // 胡牌时先把这组比并进手牌/比区（油数照算），再按自摸结算
         const me = state.players[action.seat];
         if (!checkWin(me, state.config).canWin) {
           const forced = forcedMeldAction(state, action.seat);
@@ -624,8 +624,8 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           const opt = identifyMelds(cards).find((m) => m.type === action.meldType)!;
           meld = { type: opt.type, cards: opt.cards, concealed: false, fromSeat, claimedId: target.id };
           // 下火（下比）：吃进 target 后，手里其余同牌面的牌若还能组成顺子 / 一二三 / 二七十 / 大小搭，
-          // 必须把这些组合一并亮到门子区（不能再留在手里）；与吃进牌同牌面的那张记为该门子的 claimedId，
-          // 界面堆叠时把它放在第一张（视觉上压在最下面：如吃小四后，主门子与下火门子里的小四都压在最下面）
+          // 必须把这些组合一并亮到比区（不能再留在手里）；与吃进牌同牌面的那张记为该比的 claimedId，
+          // 界面堆叠时把它放在第一张（视觉上压在最下面：如吃小四后，主比与下火比里的小四都压在最下面）
           const rest = removeCards(hand, opt.cards.map((c) => c.id));
           xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => {
             const claimed = m.cards.find((c) => sameCard(c, target));
@@ -639,7 +639,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           });
         } else {
           const count = action.type === 'kaiduo' || action.type === 'saochuan' ? 4 : 3;
-          // 门子区已有同牌面门子（坎 / 扫穿 / 碰 / 开舵）：这张弃牌接上去，原门子被新门子接替
+          // 比区已有同牌面比（坎 / 扫穿 / 碰 / 开舵）：这张弃牌接上去，原比被新比接替
           // （盖的接盖成扫穿、亮的接亮成开舵）
           const sameMeld = sameFaceMeld(state.players[action.seat].melds, target);
           if (sameMeld) {
@@ -666,7 +666,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       }
 
       // 自摸阶段：吃（摸牌成顺子）/ 扫 / 坎 / 扫穿 / 开舵，牌来自手牌（含刚摸的牌）；
-      // 门子区已有同牌面的门子时，把摸到的这张接上去：盖的（扫）接盖成扫穿，亮的（碰）接亮成开舵
+      // 比区已有同牌面的比时，把摸到的这张接上去：盖的（扫）接盖成扫穿，亮的（碰）接亮成开舵
       const target = hand.find((c) => c.id === action.cardId)
         ?? state.lastDraw?.card
         ?? hand[hand.length - 1];
@@ -675,7 +675,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         const cards = [target, ...(action.cardIds ?? []).map((id) => hand.find((c) => c.id === id)!)];
         const opt = identifyMelds(cards).find((m) => m.type === action.meldType)!;
         meld = { type: opt.type, cards: sortHand(opt.cards), concealed: false, claimedId: target.id };
-        // 下火：与响应吃一致，手里其余同牌面的牌若还能组成吃的牌型，一并亮到门子区
+        // 下火：与响应吃一致，手里其余同牌面的牌若还能组成吃的牌型，一并亮到比区
         const rest = removeCards(hand, opt.cards.map((c) => c.id));
         xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => {
           const claimed = m.cards.find((c) => sameCard(c, target));
@@ -692,7 +692,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         meld = res.meld;
         consumed = res.consumed;
       }
-      // 自摸成门子后仍需打一张牌，回到 discard 阶段（不换人）；下火门子一并从手牌移除并亮出
+      // 自摸成比后仍需打一张牌，回到 discard 阶段（不换人）；下火比一并从手牌移除并亮出
       const usedIds = new Set([meld, ...xiahuoMelds].flatMap((m) => m.cards.map((c) => c.id)));
       const players = next.players.map((p) =>
         p.seat === action.seat
@@ -713,7 +713,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       };
       const xiahuoText = xiahuoMelds.length ? ` · 下火 ${xiahuoMelds.length} 组` : '';
       const meldEvent = { type: action.type, seat: action.seat, text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}` };
-      // 重舵免弃牌：自摸门子动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
+      // 重舵免弃牌：自摸比动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
       if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
         const advanced = skipToNextDraw(nextState, action.seat);
         return {

@@ -60,7 +60,7 @@ function craft(hands: Card[][], opts: CraftOpts = {}): GameState {
 }
 
 describe('同牌组不可拆开：手上有三张一样的不能拆，四张更不能拆', () => {
-  it('发牌时手里三张同牌：自动成坎（盖）放进门子区，这三张不在手牌里', () => {
+  it('发牌时手里三张同牌：自动成坎（盖）放进比区，这三张不在手牌里', () => {
     const g = createGame({ seed: 1 });
     const kans = g.players.flatMap((p) => p.melds.filter((m) => m.type === 'kan'));
     expect(kans.length).toBeGreaterThan(0);
@@ -75,7 +75,7 @@ describe('同牌组不可拆开：手上有三张一样的不能拆，四张更�
 
   it('发牌时手里四张同牌：直接留在手上（不自动扫穿），整组锁住不可拆', () => {
     const g = createGame({ seed: 1 });
-    // 起手不再自动成扫穿：门子区里没有扫穿（盖）
+    // 起手不再自动成扫穿：比区里没有扫穿（盖）
     expect(g.players.flatMap((p) => p.melds.filter((m) => m.type === 'saochuan'))).toHaveLength(0);
     // 找一组起手就在手上的四张同牌
     const byFace = new Map<string, Card[]>();
@@ -87,7 +87,7 @@ describe('同牌组不可拆开：手上有三张一样的不能拆，四张更�
     }
     const four = [...byFace.values()].find((arr) => arr.length === 4);
     expect(four).toBeDefined();
-    // 这四张还在手上，没有进任何人的门子区
+    // 这四张还在手上，没有进任何人的比区
     const owner = g.players.find((p) => p.hand.some((c) => c.id === four![0].id))!;
     expect(owner.melds.some((m) => m.cards.some((c) => c.id === four![0].id))).toBe(false);
     // 整组锁住：一张都打不出去
@@ -113,7 +113,7 @@ describe('同牌组不可拆开：手上有三张一样的不能拆，四张更�
     const meld = r.state.players[0].melds[0];
     expect(meld.type).toBe('kan');
     expect(meld.cards).toHaveLength(3);
-    // 三张整组进门子区，手里一张都不剩
+    // 三张整组进比区，手里一张都不剩
     expect(r.state.players[0].hand.some((c) => c.id === 'lower5-1')).toBe(false);
   });
 
@@ -201,12 +201,12 @@ describe('同牌组不可拆开：手上有三张一样的不能拆，四张更�
       mk('upper', 4, 1),
     ];
     const r = checkWin(player(hand), cfg);
-    expect(r.canWin).toBe(false); // 大四剩一张，凑不成门子
+    expect(r.canWin).toBe(false); // 大四剩一张，凑不成比
   });
 });
 
-describe('门子接第四张：同牌组不能被拆散', () => {
-  it('门子区已有坎（盖）+ 别人打出第四张 → 扫穿（四张全盖），原坎被接替', () => {
+describe('比接第四张：同牌组不能被拆散', () => {
+  it('比区已有坎（盖）+ 别人打出第四张 → 扫穿（四张全盖），原坎被接替', () => {
     const target = mk('lower', 5, 4);
     const kanCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
     const kan: Meld = { type: 'kan', cards: kanCards, concealed: true };
@@ -232,7 +232,7 @@ describe('门子接第四张：同牌组不能被拆散', () => {
     expect(melds[0].cards.some((c) => c.id === target.id)).toBe(true);
   });
 
-  it('门子区已有碰（亮）+ 别人打出第四张 → 开舵（四张全亮）', () => {
+  it('比区已有碰（亮）+ 别人打出第四张 → 开舵（四张全亮）', () => {
     const target = mk('lower', 5, 4);
     const pengCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
     const peng: Meld = { type: 'peng', cards: pengCards, concealed: false };
@@ -254,7 +254,7 @@ describe('门子接第四张：同牌组不能被拆散', () => {
     expect(melds[0].cards).toHaveLength(4);
   });
 
-  it('像「一二三」这种混合门子不能接第四张（只有整组同牌面的门子才行）', () => {
+  it('像「一二三」这种混合比不能接第四张（只有整组同牌面的比才行）', () => {
     const target = mk('lower', 1, 9);
     const trio: Meld = { type: 'one-two-three', cards: [mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1)], concealed: false };
     const state = craft(

@@ -184,7 +184,7 @@ function resultTitle(rec: RoundRecord): string {
   if (r.kind === 'draw') return '荒牌流局';
   const who = relSeatName(r.winner!, rec.humanSeat, rec.playerCount);
   const type = r.winType === 'self-draw' ? '自摸' : '点炮';
-  return `${who} ${type}胡牌 · ${r.totalOil} 胡 = ${r.totalDuo} 子`;
+  return `${who} ${type}胡牌 · ${r.totalOil} 油 = ${r.totalDuo} 子`;
 }
 
 function dateText(ms: number): string {
@@ -197,7 +197,7 @@ function resultDetailLines(rec: RoundRecord): string[] {
   const r = rec.result;
   if (r.kind === 'draw') return ['牌墙摸尽，无人胡牌，本局流局。'];
   const out: string[] = [];
-  out.push(`底牌 ${r.baseOil} 胡${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 胡` : ''} = ${r.totalOil} 胡 → 折算 ${r.totalDuo} 子`);
+  out.push(`底牌 ${r.baseOil} 油${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 油` : ''} = ${r.totalOil} 油 → 折算 ${r.totalDuo} 子`);
   if (r.winType === 'discard' && r.fromSeat !== undefined) {
     out.push(`放炮者：${relSeatName(r.fromSeat, rec.humanSeat, rec.playerCount)}（付 ${r.settleDuo} 子 ×2 = ${(r.settleDuo ?? 0) * 2} 子）`);
   } else {

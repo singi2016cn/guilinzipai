@@ -84,7 +84,7 @@ describe('Bug 报告：格式化', () => {
     expect(r.seats[0].hand).toHaveLength(r.seats[0].handCount);
     const md = formatBugReportMarkdown(r);
     expect(md).toContain('### 开局手牌（按种子复原）');
-    expect(md).toContain('### 当前手牌与门子');
+    expect(md).toContain('### 当前手牌与比');
     expect(md).toContain(mine.cards[0]);
   });
 

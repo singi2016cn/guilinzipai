@@ -104,7 +104,7 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(meld.cards).toHaveLength(4);
   });
 
-  it('门子区已有碰（亮）又摸到第四张：强制「开舵」，四张全亮并入原门子', () => {
+  it('比区已有碰（亮）又摸到第四张：强制「开舵」，四张全亮并入原比', () => {
     const drawn = mk('lower', 5, 4);
     const pengCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
     const peng: Meld = { type: 'peng', cards: pengCards, concealed: false, claimedId: pengCards[2].id };
@@ -119,14 +119,14 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     const r = applyAction(state, legalActions(state, 0)[0]);
     expect(r.error).toBeUndefined();
     const melds = r.state.players[0].melds;
-    expect(melds).toHaveLength(1); // 原碰门子被并入，不再单独保留
+    expect(melds).toHaveLength(1); // 原碰比被并入，不再单独保留
     expect(melds[0].type).toBe('kaiduo');
     expect(melds[0].concealed).toBe(false);
     expect(melds[0].cards).toHaveLength(4);
     expect(melds[0].cards.some((c) => c.id === drawn.id)).toBe(true);
   });
 
-  it('门子区已有扫（盖）又摸到第四张：强制「扫穿」，四张全盖', () => {
+  it('比区已有扫（盖）又摸到第四张：强制「扫穿」，四张全盖', () => {
     const drawn = mk('lower', 5, 4);
     const kanCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
     const kan: Meld = { type: 'kan', cards: kanCards, concealed: true, claimedId: kanCards[2].id };
@@ -213,9 +213,9 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
   });
 });
 
-// issue #4：能胡的时候可以不开发招，直接胡；胡牌优先级高于强制门子
-describe('胡优先于强制门子：能胡就能不开招直接胡', () => {
-  // 门子区：碰大写七 + 坎大写九；手牌：大写一二三 + 小顺子 + 大小搭 + 小九一对（3 门子 + 1 将）
+// issue #4：能胡的时候可以不开发招，直接胡；胡牌优先级高于强制比
+describe('胡优先于强制比：能胡就能不开舵直接胡', () => {
+  // 比区：碰大写七 + 坎大写九；手牌：大写一二三 + 小顺子 + 大小搭 + 小九一对（3 比 + 1 将）
   const pengCards = [mk('upper', 7, 1), mk('upper', 7, 2), mk('upper', 7, 3)];
   const peng: Meld = { type: 'peng', cards: pengCards, concealed: false, claimedId: pengCards[2].id };
   const kanCards = [mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 9, 3)];
@@ -227,7 +227,7 @@ describe('胡优先于强制门子：能胡就能不开招直接胡', () => {
     mk('lower', 9, 1), mk('lower', 9, 2),
   ];
 
-  it('摸到第四张同牌本该开舵，但并进原碰门子后手牌正好成胡：只给「胡」', () => {
+  it('摸到第四张同牌本该开舵，但并进原碰比后手牌正好成胡：只给「胡」', () => {
     const drawn = mk('upper', 7, 4);
     const state = craft([[...winHand(), drawn], loose(1), loose(2)], {
       phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn },
@@ -238,7 +238,7 @@ describe('胡优先于强制门子：能胡就能不开招直接胡', () => {
     expect(acts.some((a) => a.type === 'kaiduo' || a.type === 'discard')).toBe(false);
   });
 
-  it('不开招胡牌也照算：摸到的第四张并入原碰门子，油数含开舵、按自摸结算', () => {
+  it('不开舵胡牌也照算：摸到的第四张并入原碰比，油数含开舵、按自摸结算', () => {
     const drawn = mk('upper', 7, 4);
     const state = craft([[...winHand(), drawn], loose(1), loose(2)], {
       phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn },

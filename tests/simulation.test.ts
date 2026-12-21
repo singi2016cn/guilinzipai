@@ -139,7 +139,7 @@ describe('AI 出牌决策', () => {
       color: [2, 7, 10].includes(r) ? 'red' : 'black',
     } as Card);
     // 手牌：小写三×2 + 大写三×1（合法大小搭）+ 两张孤张（小写八、大写九）
-    // 无三张同牌、无强制门子、无胡，进入纯出牌决策
+    // 无三张同牌、无强制比、无胡，进入纯出牌决策
     const hand = [
       mk('lower', 3, 1), mk('lower', 3, 2), mk('upper', 3, 1),
       mk('lower', 8, 1), mk('upper', 9, 1),
