@@ -18,7 +18,8 @@ import {
   relSeatName, actionLines, formatLog, formatMarkdown, type RoundRecord,
 } from './game/history';
 import {
-  collectBugReport, buildIssueUrlResult, formatBugReportText, type BugEnv,
+  collectBugReport, buildIssueUrlResult, formatBugReportMarkdown, bugIssueTitle,
+  formatBugReportText, type BugEnv, type BugReport,
 } from './game/bugReport';
 
 const app = document.getElementById('app')!;
@@ -28,6 +29,12 @@ const REPO_URL = 'https://github.com/singi2016cn/guilinzipai';
 const ISSUE_CHOOSE_URL = `${REPO_URL}/issues/new/choose`;
 const ISSUE_BUG_URL = `${REPO_URL}/issues/new?template=bug_report.md`;
 const ISSUE_IDEA_URL = `${REPO_URL}/issues/new?template=feature_request.md`;
+
+// 一键报 Bug 自动建单：直接用内置 token 调 GitHub API 创建 Issue。
+// 注意：token 会随构建产物下发到浏览器，等于公开；公开仓库可能被 GitHub secret scanning 吊销。
+// 留空时退回「预填 GitHub 发布页」的纯前端流程。
+const GITHUB_BUG_TOKEN = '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';
+const GITHUB_BUG_API = 'https://api.github.com/repos/singi2016cn/guilinzipai/issues';
 
 const cfg: GameConfig = {
   playerCount: 3,
@@ -544,10 +551,12 @@ function openBugModal(): void {
       <p class="bug-modal-tip">系统会自动附上：当前牌面截图、本局全部操作记录、设备与对局环境。描述可留空，直接提交。</p>
       <textarea id="bug-desc" class="bug-desc" rows="4" placeholder="简单描述你遇到的问题（可留空）…"></textarea>
       <div class="bug-modal-actions">
-        <button class="btn-primary" id="bug-submit" type="button">提交并打开发布页</button>
+        <button class="btn-primary" id="bug-submit" type="button">${GITHUB_BUG_TOKEN ? '提交 Bug' : '提交并打开发布页'}</button>
         <button class="btn-primary btn-ghost" id="bug-cancel" type="button">取消</button>
       </div>
-      <p class="bug-modal-note">提交会打开 GitHub 发布页并预填内容；截图会先下载到本机，发布时手动附上即可。</p>
+      <p class="bug-modal-note">${GITHUB_BUG_TOKEN
+        ? '提交后会自动在项目仓库创建 Issue；截图先下载到本机，创建后拖入补充即可。'
+        : '提交会打开 GitHub 发布页并预填内容；截图会先下载到本机，发布时手动附上即可。'}</p>
     </div>`;
   document.body.appendChild(modal);
   const close = () => modal.remove();
@@ -558,20 +567,39 @@ function openBugModal(): void {
     const btn = document.getElementById('bug-submit') as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = '正在收集…';
-    // 在用户点击的同步上下文里先开窗口，避免异步后被浏览器拦截弹窗
-    const newWindow = window.open('about:blank', '_blank');
+    // 在用户点击的同步上下文里先开窗口，避免异步后被浏览器拦截弹窗（仅预填流程需要）
+    const prefillWindow = window.open('about:blank', '_blank');
     const desc = (document.getElementById('bug-desc') as HTMLTextAreaElement).value;
     const shot = await captureScreenshot();
     const stamp = Date.now();
-    if (shot) downloadBlob(`跑胡子-bug截图-${stamp}.png`, shot);
+    // 截图优先放进剪贴板：提交后用户直接在 Issue 编辑框里粘贴即可
+    const shotCopied = shot ? await copyShotToClipboard(shot) : false;
+    if (shot && !shotCopied) downloadBlob(`跑胡子-bug截图-${stamp}.png`, shot);
     const report = collectBugReport(game!.state, game!.humanSeat(), currentBugEnv(), desc, !!shot);
     // 纯文本备份也下载一份，便于贴到任意反馈渠道
     downloadText(`跑胡子-bug报告-${stamp}.txt`, formatBugReportText(report), 'text/plain;charset=utf-8');
+
+    // 优先用内置 token 直接创建 Issue（正文走 POST，不受 URL 长度限制）；失败时退回预填发布页
+    if (GITHUB_BUG_TOKEN) {
+      btn.textContent = '正在提交…';
+      const created = await postBugReport(report);
+      if (created) {
+        // 直接把预开的窗口导航到 Issue 页面，用户可立即查看、编辑或粘贴截图
+        openIssueWindow(prefillWindow, created.url);
+        showBugDone({
+          mode: 'created', issueUrl: created.url, issueNumber: created.number,
+          omittedSteps: 0, totalSteps: report.steps.length,
+          hasScreenshot: !!shot, shotCopied,
+        });
+        return;
+      }
+    }
+
     // 长对局的操作记录会把 URL 撑到 8KB 以上（GitHub 直接 414）：自动省略较早记录并告知
     const { url: issueUrl, omittedSteps } = buildIssueUrlResult(report);
     let opened = false;
-    if (newWindow) {
-      try { newWindow.location.href = issueUrl; opened = true; } catch { /* 交给下方降级 */ }
+    if (prefillWindow) {
+      try { prefillWindow.location.href = issueUrl; opened = true; } catch { /* 交给下方降级 */ }
     }
     if (!opened) {
       // 弹窗被拦截时降级：复制 URL 到剪贴板并提示
@@ -579,31 +607,97 @@ function openBugModal(): void {
       window.location.href = issueUrl;
       return;
     }
-    showBugDone({ issueUrl, omittedSteps, totalSteps: report.steps.length, hasScreenshot: !!shot });
+    showBugDone({
+      mode: 'prefill', issueUrl, omittedSteps, totalSteps: report.steps.length,
+      hasScreenshot: !!shot, shotCopied, apiFailed: Boolean(GITHUB_BUG_TOKEN),
+    });
   };
 }
 
-// 提交后的回执：说明哪些内容已经收集，以及被省略的操作记录（若有）
-function showBugDone(p: { issueUrl: string; omittedSteps: number; totalSteps: number; hasScreenshot: boolean }): void {
+// 把 PNG 放进系统剪贴板，用户到 Issue 编辑框里直接粘贴；不支持或未授权时返回 false，由调用方兜底下载
+async function copyShotToClipboard(blob: Blob): Promise<boolean> {
+  try {
+    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) return false;
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// 复用提交前预打开的窗口（不会被拦截）；窗口已被关闭时再开一个
+function openIssueWindow(win: Window | null, url: string): void {
+  if (win && !win.closed) {
+    try {
+      win.location.href = url;
+      return;
+    } catch { /* 走下方兜底 */ }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+// 用内置 token 直接调 GitHub API 创建 Issue（正文走 POST，不受 URL 长度限制）
+async function postBugReport(report: BugReport): Promise<{ url: string; number?: number } | null> {
+  try {
+    const res = await fetch(GITHUB_BUG_API, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${GITHUB_BUG_TOKEN}`,
+        accept: 'application/vnd.github+json',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        title: bugIssueTitle(report),
+        body: formatBugReportMarkdown(report),
+        labels: ['bug'],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { html_url?: unknown; number?: unknown };
+    if (typeof data.html_url !== 'string') return null;
+    return { url: data.html_url, number: typeof data.number === 'number' ? data.number : undefined };
+  } catch {
+    return null;
+  }
+}
+
+// 提交后的回执：说明 Issue 状态、截图去向（剪贴板 / 下载）与被省略的操作记录（若有）
+function showBugDone(p: {
+  mode: 'created' | 'prefill';
+  issueUrl: string;
+  issueNumber?: number;
+  omittedSteps: number;
+  totalSteps: number;
+  hasScreenshot: boolean;
+  shotCopied: boolean;
+  apiFailed?: boolean;
+}): void {
   const box = document.querySelector<HTMLElement>('#bug-modal .bug-modal');
   if (!box) return;
   const kept = p.totalSteps - p.omittedSteps;
+  const created = p.mode === 'created';
+  const shotText = p.shotCopied
+    ? '局面截图已复制到剪贴板，在 Issue 编辑框按 ⌘V / Ctrl+V 粘贴即可'
+    : p.hasScreenshot
+      ? '截图未能复制到剪贴板，已下载到本机，可手动拖入 Issue'
+      : '截图未能生成，可在 Issue 里手动补充';
   box.innerHTML = `
     <div class="bug-modal-head">
-      <h2>报告已生成</h2>
+      <h2>${created ? (p.issueNumber ? `已提交 Issue #${p.issueNumber}` : '已提交 Issue') : '报告已生成'}</h2>
       <button class="bug-modal-close" id="bug-close" type="button" aria-label="关闭">×</button>
     </div>
     <ul class="bug-done-list">
-      <li>${p.hasScreenshot ? '局面截图已下载到本机，发布时拖进 Issue 即可' : '截图未能生成，可在发布页手动补充'}</li>
+      <li>${shotText}</li>
       <li>完整操作日志已下载为 .txt 备份</li>
-      <li>已打开 GitHub 发布页并预填标题与正文，点「Submit new issue」完成提交</li>
+      <li>${created ? '已打开 Issue 页面，可直接编辑描述、粘贴截图后保存' : '已打开 GitHub 发布页并预填标题与正文，点「Submit new issue」完成提交'}</li>
     </ul>
+    ${p.apiFailed ? '<p class="bug-modal-note bug-warn">自动提交未成功（网络异常、token 失效或权限不足），已改为预填发布页。</p>' : ''}
     ${p.omittedSteps > 0
       ? `<p class="bug-modal-note bug-warn">本局共 ${p.totalSteps} 步操作，发布页只预填最近 ${kept} 步；完整日志在下载的 .txt 里，可整段粘进 Issue。</p>`
       : ''}
-    <p class="bug-modal-note">描述不填也能直接提交；发布页若被浏览器拦截，可点下面按钮重开。</p>
+    <p class="bug-modal-note">描述不填也能直接提交${p.shotCopied ? '；截图已在剪贴板里' : ''}。</p>
     <div class="bug-modal-actions">
-      <a class="bug-done-link" href="${p.issueUrl}" target="_blank" rel="noopener noreferrer">再次打开发布页</a>
+      <a class="bug-done-link" href="${p.issueUrl}" target="_blank" rel="noopener noreferrer">${created ? '查看 Issue' : '再次打开发布页'}</a>
       <button class="btn-primary btn-ghost" id="bug-done-close" type="button">完成</button>
     </div>`;
   const close = () => document.getElementById('bug-modal')?.remove();

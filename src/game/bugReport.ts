@@ -180,8 +180,12 @@ export function buildIssueUrlResult(r: BugReport, maxUrlLength = MAX_ISSUE_URL_L
   return fallback!;
 }
 
-function issueUrl(r: BugReport, body: string): string {
+// Issue 标题：描述留空时用默认文案，保持前端预填与服务端代理生成的一致
+export function bugIssueTitle(r: BugReport): string {
   const snippet = r.description ? r.description.replace(/\s+/g, ' ').slice(0, 24) : '对局中发现问题';
-  const title = `[Bug] ${snippet}（第 ${r.round} 局）`;
-  return `${REPO_ISSUE_NEW}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}&labels=bug`;
+  return `[Bug] ${snippet}（第 ${r.round} 局）`;
+}
+
+function issueUrl(r: BugReport, body: string): string {
+  return `${REPO_ISSUE_NEW}?title=${encodeURIComponent(bugIssueTitle(r))}&body=${encodeURIComponent(body)}&labels=bug`;
 }
