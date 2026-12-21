@@ -27,7 +27,7 @@ describe('Bug 报告：上下文收集', () => {
         { type: 'chi', seat: 1, cardId: 'L8-1', cardIds: ['L7-1', 'L9-1'], meldType: 'sequence' },
       ],
     });
-    const r = collectBugReport(s, 0, env, '  出牌后卡住了  ', true);
+    const r = collectBugReport(s, 0, env, '  出牌后卡住了  ');
     expect(r.description).toBe('出牌后卡住了');
     expect(r.seed).toBe(999);
     expect(r.round).toBe(3);
@@ -39,19 +39,28 @@ describe('Bug 报告：上下文收集', () => {
     expect(r.steps[2]).toContain('下家');
     expect(r.seats).toHaveLength(3);
     expect(r.seats[0].name).toBe('我');
-    expect(r.hasScreenshot).toBe(true);
   });
 
   it('描述可留空', () => {
-    const r = collectBugReport(stateWith(), 0, env, '   ', false);
+    const r = collectBugReport(stateWith(), 0, env, '   ');
     expect(r.description).toBe('');
-    expect(r.hasScreenshot).toBe(false);
+  });
+
+  it('记录牌桌状态：牌墙、出牌区、刚摸与末张弃牌', () => {
+    const s = stateWith();
+    const r = collectBugReport(s, 0, env, '');
+    expect(r.wallCount).toBe(s.wall.length);
+    expect(r.wallCount).toBeGreaterThan(0);
+    expect(r.currentSeatName).toBeTruthy();
+    expect(r.discards).toEqual([]);
+    expect(r.lastDraw).toBeUndefined();
+    expect(r.lastDiscard).toBeUndefined();
   });
 });
 
 describe('Bug 报告：格式化', () => {
-  it('Markdown 含问题描述、环境、对局状态、操作记录与截图提示', () => {
-    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '测试bug', true);
+  it('Markdown 含问题描述、环境、对局状态、牌桌快照与操作记录', () => {
+    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '测试bug');
     const md = formatBugReportMarkdown(r);
     expect(md).toContain('## 问题描述');
     expect(md).toContain('测试bug');
@@ -60,12 +69,14 @@ describe('Bug 报告：格式化', () => {
     expect(md).toContain('出牌');
     expect(md).toContain('| 0 | 我 |');
     expect(md).toContain('001. 我 打出 一');
-    expect(md).toContain('截图已随报告下载');
+    expect(md).toContain('### 牌桌快照');
+    expect(md).toContain('牌墙剩余：');
+    expect(md).toContain('出牌区（0 张）：无');
   });
 
   it('包含开局手牌与当前手牌牌面', () => {
     const s = stateWith();
-    const r = collectBugReport(s, 0, env, '', true);
+    const r = collectBugReport(s, 0, env, '');
     expect(r.opening).toHaveLength(3);
     const mine = r.opening.find((o) => o.seat === 0)!;
     // 还没有任何动作，起手手牌应与当前手牌一致
@@ -77,13 +88,8 @@ describe('Bug 报告：格式化', () => {
     expect(md).toContain(mine.cards[0]);
   });
 
-  it('截图失败时提示手动补充', () => {
-    const r = collectBugReport(stateWith(), 0, env, '', false);
-    expect(formatBugReportMarkdown(r)).toContain('截图未能自动生成');
-  });
-
   it('纯文本版含关键字段', () => {
-    const r = collectBugReport(stateWith(), 0, env, 'x', false);
+    const r = collectBugReport(stateWith(), 0, env, 'x');
     const t = formatBugReportText(r);
     expect(t).toContain('跑胡子 Bug 报告');
     expect(t).toContain('种子 999');
@@ -93,7 +99,7 @@ describe('Bug 报告：格式化', () => {
 
 describe('Bug 报告：预填 URL', () => {
   it('生成 GitHub issues/new 链接，含编码后的标题、正文与 bug 标签', () => {
-    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '牌面显示错乱', true);
+    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '牌面显示错乱');
     const url = buildIssueUrl(r);
     expect(url).toContain('https://github.com/singi2016cn/guilinzipai/issues/new?');
     expect(url).toContain('title=');
@@ -105,7 +111,7 @@ describe('Bug 报告：预填 URL', () => {
   });
 
   it('描述为空时标题使用默认文案', () => {
-    const r = collectBugReport(stateWith(), 0, env, '', false);
+    const r = collectBugReport(stateWith(), 0, env, '');
     expect(decodeURIComponent(buildIssueUrl(r))).toContain('[Bug] 对局中发现问题（第 3 局）');
   });
 });
@@ -115,7 +121,7 @@ describe('Bug 报告：长日志降级', () => {
   const longLog = Array.from({ length: 300 }, (_, i) => ({ type: 'discard' as const, seat: i % 3, cardId: 'L1-1' }));
 
   it('短日志不截断，与 buildIssueUrl 一致', () => {
-    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '', true);
+    const r = collectBugReport(stateWith({ log: [{ type: 'discard', seat: 0, cardId: 'L1-1' }] }), 0, env, '');
     const res = buildIssueUrlResult(r);
     expect(res.truncated).toBe(false);
     expect(res.omittedSteps).toBe(0);
@@ -123,14 +129,14 @@ describe('Bug 报告：长日志降级', () => {
   });
 
   it('超长日志自动省略较早记录，URL 不超过上限', () => {
-    const r = collectBugReport(stateWith({ log: longLog }), 0, env, '', true);
+    const r = collectBugReport(stateWith({ log: longLog }), 0, env, '');
     const res = buildIssueUrlResult(r);
     expect(res.truncated).toBe(true);
     expect(res.omittedSteps).toBeGreaterThan(0);
     expect(res.omittedSteps).toBeLessThan(300);
     expect(res.url.length).toBeLessThanOrEqual(MAX_ISSUE_URL_LENGTH);
     const decoded = decodeURIComponent(res.url);
-    expect(decoded).toContain('完整日志已随报告下载');
+    expect(decoded).toContain('预填模式受 URL 长度限制');
     // 保留的是最近的操作：只要还留着步骤，末步就必须在
     if (res.omittedSteps < 300) {
       expect(decoded).toContain('只列出最近');
@@ -139,7 +145,7 @@ describe('Bug 报告：长日志降级', () => {
   });
 
   it('formatBugReportMarkdown 可按步数截断并标注省略', () => {
-    const r = collectBugReport(stateWith({ log: longLog }), 0, env, '', true);
+    const r = collectBugReport(stateWith({ log: longLog }), 0, env, '');
     const md = formatBugReportMarkdown(r, 2);
     expect(md).toContain('操作记录共 300 步，此处只列出最近 2 步');
     expect(md).toContain('299.');

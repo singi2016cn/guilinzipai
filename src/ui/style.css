@@ -764,7 +764,7 @@ body {
 .bug-modal-actions > * { flex: 1 1 0; width: auto; min-width: 0; box-sizing: border-box; }
 .bug-modal-actions > .btn-primary:not(.btn-ghost) { border: 1px solid transparent; }
 .bug-modal-note { font-size: 11px; color: var(--muted); line-height: 1.6; margin-top: 12px; }
-/* 提交后的回执：说明已下载的截图 / 日志与省略提示 */
+/* 提交后的回执：说明 Issue 状态与被省略的操作记录 */
 .bug-done-list { margin: 0 0 10px; padding-left: 20px; font-size: 13px; line-height: 1.9; color: var(--ink); }
 .bug-done-list li { list-style: disc; }
 .bug-warn { color: #b3261e; font-weight: 600; }

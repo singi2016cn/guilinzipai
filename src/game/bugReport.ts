@@ -1,5 +1,5 @@
 // 一键报 Bug（issue #3）纯逻辑：收集当前对局上下文，格式化为可预填到 GitHub Issue 的报告。
-// 不依赖 DOM / 网络；截图与下载在 UI 层完成，本模块只负责文本与 URL。
+// 不依赖 DOM / 网络；本模块只负责把局面整理成可读文本与预填 URL。
 import type { GameState } from '../core/types';
 import { sumOil } from '../core/melds';
 import { cardLabel, sortHand } from '../core/cards';
@@ -47,7 +47,12 @@ export interface BugReport {
   steps: string[];
   seats: SeatSnapshot[];
   opening: OpeningSeat[];
-  hasScreenshot: boolean;
+  // 牌桌状态：用于还原当时的桌面
+  currentSeatName: string;
+  wallCount: number;
+  discards: string[];
+  lastDraw?: string;
+  lastDiscard?: string;
 }
 
 function dateText(ms: number): string {
@@ -67,8 +72,8 @@ export function collectBugReport(
   humanSeat: number,
   env: BugEnv,
   description: string,
-  hasScreenshot: boolean,
 ): BugReport {
+  const rel = (seat: number) => relSeatName(seat, humanSeat, state.config.playerCount);
   // 连庄局（无 dealerDraw）重建时必须固定庄家，否则起手张数会与当时不一致
   const dealer = state.players.find((p) => p.isDealer)?.seat;
   const opening = createGame(
@@ -76,7 +81,7 @@ export function collectBugReport(
     state.dealerDraw === undefined && dealer !== undefined ? { fixedDealer: dealer } : {},
   ).players.map((p) => ({
     seat: p.seat,
-    name: relSeatName(p.seat, humanSeat, state.config.playerCount),
+    name: rel(p.seat),
     cards: sortHand(p.hand).map((c) => cardLabel(c)),
   }));
   return {
@@ -93,12 +98,12 @@ export function collectBugReport(
     },
     humanSeat,
     steps: state.log.map((a, i) => {
-      const who = relSeatName(a.seat, humanSeat, state.config.playerCount);
+      const who = rel(a.seat);
       return `${String(i + 1).padStart(3, '0')}. ${who} ${actionLine(a)}`;
     }),
     seats: state.players.map((p) => ({
       seat: p.seat,
-      name: relSeatName(p.seat, humanSeat, state.config.playerCount),
+      name: rel(p.seat),
       oil: sumOil(p.melds),
       handCount: p.hand.length,
       meldCount: p.melds.length,
@@ -106,7 +111,11 @@ export function collectBugReport(
       melds: p.melds.map((m) => `${MELD_LABELS[m.type] ?? m.type}（${m.cards.map((c) => cardLabel(c)).join('')}）`),
     })),
     opening,
-    hasScreenshot,
+    currentSeatName: rel(state.currentSeat),
+    wallCount: state.wall.length,
+    discards: state.discards.map((d) => `${rel(d.seat)}:${cardLabel(d.card)}`),
+    lastDraw: state.lastDraw ? `${rel(state.lastDraw.seat)} 摸 ${cardLabel(state.lastDraw.card)}` : undefined,
+    lastDiscard: state.lastDiscard ? `${rel(state.lastDiscard.seat)} 打出 ${cardLabel(state.lastDiscard.card)}` : undefined,
   };
 }
 
@@ -161,21 +170,24 @@ export function formatBugReportMarkdown(r: BugReport, maxSteps?: number): string
     '|---|---|---|---|',
     ...r.seats.map((s) => `| ${s.seat} | ${s.name} | ${s.hand.join(' ') || '（空）'} | ${s.melds.join('；') || '无'} |`),
     '',
+    '### 牌桌快照',
+    '',
+    `- 牌墙剩余：${r.wallCount} 张`,
+    `- 当前行动：${r.currentSeatName}`,
+    `- 刚摸到：${r.lastDraw ?? '无'}`,
+    `- 末张弃牌：${r.lastDiscard ?? '无'}`,
+    `- 出牌区（${r.discards.length} 张）：${r.discards.join('、') || '无'}`,
+    '',
     '### 本局操作记录',
     '',
     ...(omitted > 0
-      ? [`> 操作记录共 ${r.steps.length} 步，此处只列出最近 ${shown.length} 步；完整日志已随报告下载为 .txt，可直接粘贴补充。`, '']
+      ? [`> 操作记录共 ${r.steps.length} 步，此处只列出最近 ${shown.length} 步（预填模式受 URL 长度限制；自动建单不受此限）。`, '']
       : []),
     '```text',
-    ...(shown.length ? shown : [r.steps.length ? '（操作记录较长，此处已省略，见随报告下载的 .txt）' : '（暂无操作）']),
+    ...(shown.length ? shown : [r.steps.length ? '（操作记录较长，此处已省略；自动建单模式下会完整提交）' : '（暂无操作）']),
     '```',
     '',
   ];
-  if (r.hasScreenshot) {
-    out.push('> 截图已随报告下载到本地，请手动拖拽/粘贴到此 Issue 中。', '');
-  } else {
-    out.push('> 截图未能自动生成，如可复现请手动补充截图。', '');
-  }
   out.push('<!-- 以下内容由游戏自动生成，可直接删除 -->');
   return out.join('\n');
 }
