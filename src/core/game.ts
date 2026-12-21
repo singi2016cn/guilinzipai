@@ -256,6 +256,46 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
   return null;
 }
 
+// 自摸门子（扫 / 扫穿 / 开舵）落到玩家身上：把手上这几张整组取出；门子区已有同牌面门子时，
+// 摸到的第四张接成四张并接替原门子。applyAction 执行门子与 legalActions 试算「不开招也能胡」共用（D-047）。
+function applySelfMeld(
+  player: PlayerState,
+  action: Action,
+  target: Card,
+): { hand: Card[]; melds: Meld[]; meld: Meld; consumed?: Meld } {
+  const type = (action.type === 'saochuan' || action.type === 'kaiduo' ? action.type : 'kan') as Meld['type'];
+  const count = type === 'saochuan' || type === 'kaiduo' ? 4 : 3;
+  const consumed = sameFaceMeld(player.melds, target);
+  const meld: Meld = consumed
+    ? {
+      type,
+      cards: sortHand([...consumed.cards, target]),
+      concealed: consumed.concealed,
+      claimedId: target.id,
+    }
+    : {
+      type,
+      cards: player.hand.filter((c) => sameCard(c, target)).slice(0, count),
+      concealed: type !== 'kaiduo',
+      claimedId: target.id,
+    };
+  const used = new Set(meld.cards.map((c) => c.id));
+  return {
+    hand: sortHand(player.hand.filter((c) => !used.has(c.id))),
+    melds: [...player.melds.filter((m) => m !== consumed), meld],
+    meld,
+    consumed,
+  };
+}
+
+// 试算强制门子并入后的玩家手牌，用于判断能否「不开招直接胡」（D-047）
+function previewSelfMeld(player: PlayerState, forced: Action): PlayerState | null {
+  const target = player.hand.find((c) => c.id === forced.cardId);
+  if (!target) return null;
+  const next = applySelfMeld(player, forced, target);
+  return { ...player, hand: next.hand, melds: next.melds };
+}
+
 export function legalActions(state: GameState, seat: number): Action[] {
   const player = state.players[seat];
   if (!player) return [];
@@ -270,15 +310,22 @@ export function legalActions(state: GameState, seat: number): Action[] {
     }
     const actions: Action[] = [];
     const drawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
-    if (drawn && checkWin(player, state.config).canWin) {
-      // 自摸胡（含摸牌后）：有胡必胡
-      actions.push({ type: 'hu', seat, cardId: drawn.id });
+    // 有胡必胡，且胡优先于强制门子（D-047）：手牌本身已成胡时只给「胡」，
+    // 不会因为刚摸到的牌能扫 / 开舵就被拖去开招，更不能只给打牌。
+    if (checkWin(player, state.config).canWin) {
+      return [{ type: 'hu', seat, cardId: drawn?.id ?? '' }];
     }
     // 强制动作：扫 / 扫穿 / 开舵 —— 能做就必须做，不能打牌
     const forced = forcedMeldAction(state, seat);
-    if (forced) actions.push(forced);
-    // 有胡或有强制门子时都不给打牌选项（强制门子成立就不能把这张牌打出去让别人碰）
-    if (actions.length) return actions;
+    if (forced) {
+      // 摸到的牌本来要成强制门子，但把这组门子并进去之后手牌正好成胡：
+      // 可以不开招直接胡，油数照算（门子照样计入油数，D-047）
+      const preview = previewSelfMeld(player, forced);
+      if (preview && checkWin(preview, state.config).canWin) {
+        return [{ type: 'hu', seat, cardId: drawn?.id ?? '' }];
+      }
+      return [forced];
+    }
     // 自摸吃（问题 #2）：自己刚摸到的牌 + 手里另外两张能成顺子 / 一二三 / 二七十 / 大小搭时，
     // 可以把这三张亮成门子（与吃上家弃牌用同一套 chiOptions，只是牌来自自己的摸牌）。
     // 吃是可选动作，与打牌并存：玩家可选择吃不打，也可选择打牌不吃。
@@ -534,7 +581,22 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       return { state: afterDiscard, events: [discardEvent] };
     }
     case 'hu': {
-      return settleWin(next, action.seat, state.phase === 'discard' ? 'self-draw' : 'discard');
+      if (state.phase === 'discard') {
+        // 不开招也能胡（D-047）：摸到的牌本来要成强制门子，但并进去之后手牌正好成胡——
+        // 胡牌时先把这组门子并进手牌/门子区（油数照算），再按自摸结算
+        const me = state.players[action.seat];
+        if (!checkWin(me, state.config).canWin) {
+          const forced = forcedMeldAction(state, action.seat);
+          const preview = forced ? previewSelfMeld(me, forced) : null;
+          if (preview && checkWin(preview, state.config).canWin) {
+            const players = next.players.map((p) => (p.seat === action.seat
+              ? { ...p, hand: preview.hand, melds: preview.melds } : p));
+            return settleWin({ ...next, players }, action.seat, 'self-draw');
+          }
+        }
+        return settleWin(next, action.seat, 'self-draw');
+      }
+      return settleWin(next, action.seat, 'discard');
     }
     case 'peng':
     case 'kan':
@@ -626,25 +688,9 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           };
         });
       } else {
-        const count = action.type === 'saochuan' || action.type === 'kaiduo' ? 4 : 3;
-        const same = hand.filter((c) => sameCard(c, target));
-        const sameMeld = sameFaceMeld(state.players[action.seat].melds, target);
-        if (sameMeld) {
-          meld = {
-            type: typeMap[action.type],
-            cards: sortHand([...sameMeld.cards, target]),
-            concealed: sameMeld.concealed,
-            claimedId: target.id,
-          };
-          consumed = sameMeld;
-        } else {
-          meld = {
-            type: typeMap[action.type],
-            cards: same.slice(0, count),
-            concealed: action.type === 'kan' || action.type === 'saochuan',
-            claimedId: target.id,
-          };
-        }
+        const res = applySelfMeld(state.players[action.seat], action, target);
+        meld = res.meld;
+        consumed = res.consumed;
       }
       // 自摸成门子后仍需打一张牌，回到 discard 阶段（不换人）；下火门子一并从手牌移除并亮出
       const usedIds = new Set([meld, ...xiahuoMelds].flatMap((m) => m.cards.map((c) => c.id)));

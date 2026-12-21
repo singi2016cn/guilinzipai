@@ -212,3 +212,55 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(acts.some((a) => a.type === 'discard')).toBe(false);
   });
 });
+
+// issue #4：能胡的时候可以不开发招，直接胡；胡牌优先级高于强制门子
+describe('胡优先于强制门子：能胡就能不开招直接胡', () => {
+  // 门子区：碰大写七 + 坎大写九；手牌：大写一二三 + 小顺子 + 大小搭 + 小九一对（3 门子 + 1 将）
+  const pengCards = [mk('upper', 7, 1), mk('upper', 7, 2), mk('upper', 7, 3)];
+  const peng: Meld = { type: 'peng', cards: pengCards, concealed: false, claimedId: pengCards[2].id };
+  const kanCards = [mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 9, 3)];
+  const kan: Meld = { type: 'kan', cards: kanCards, concealed: true, claimedId: kanCards[2].id };
+  const winHand = (): Card[] => [
+    mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+    mk('lower', 4, 1), mk('lower', 5, 1), mk('lower', 6, 1),
+    mk('upper', 5, 1), mk('upper', 5, 2), mk('lower', 5, 2),
+    mk('lower', 9, 1), mk('lower', 9, 2),
+  ];
+
+  it('摸到第四张同牌本该开舵，但并进原碰门子后手牌正好成胡：只给「胡」', () => {
+    const drawn = mk('upper', 7, 4);
+    const state = craft([[...winHand(), drawn], loose(1), loose(2)], {
+      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn },
+      melds: [[peng, kan], [], []],
+    });
+    const acts = legalActions(state, 0);
+    expect(acts.map((a) => a.type)).toEqual(['hu']);
+    expect(acts.some((a) => a.type === 'kaiduo' || a.type === 'discard')).toBe(false);
+  });
+
+  it('不开招胡牌也照算：摸到的第四张并入原碰门子，油数含开舵、按自摸结算', () => {
+    const drawn = mk('upper', 7, 4);
+    const state = craft([[...winHand(), drawn], loose(1), loose(2)], {
+      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn },
+      melds: [[peng, kan], [], []],
+    });
+    const r = applyAction(state, legalActions(state, 0)[0]);
+    expect(r.error).toBeUndefined();
+    expect(r.state.phase).toBe('game-over');
+    expect(r.state.settleResult?.winType).toBe('self-draw');
+    const kai = r.state.settleResult?.tableMelds.find((m) => m.type === 'kaiduo');
+    expect(kai).toBeDefined();
+    expect(kai!.cards).toHaveLength(4);
+    // 开舵大写七 9 胡 + 坎大写九 6 胡 + 大写一二三 6 胡 = 21 胡
+    expect(r.state.settleResult?.baseOil).toBe(21);
+  });
+
+  it('手牌本身已成胡（刚开完舵 / 扫，没有摸牌）时也只给「胡」，不能打牌', () => {
+    const state = craft([winHand(), loose(1), loose(2)], {
+      phase: 'discard', currentSeat: 0,
+      melds: [[peng, kan], [], []],
+    });
+    const acts = legalActions(state, 0);
+    expect(acts.map((a) => a.type)).toEqual(['hu']);
+  });
+});

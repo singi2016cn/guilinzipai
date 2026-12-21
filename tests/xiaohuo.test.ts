@@ -96,7 +96,12 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
       { fixedDealer: 0 },
     );
     const drawn = mk('upper', 7, 9);
-    const hand = [drawn, mk('upper', 7, 1), mk('upper', 7, 2), ...fillers()];
+    // 余牌刻意不成胡：否则「有胡必胡」（D-047）会让扫变成「胡」，测不到门子的 claimedId
+    const rest = [
+      mk('lower', 1, 1), mk('lower', 1, 2),
+      mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 8, 1),
+    ];
+    const hand = [drawn, mk('upper', 7, 1), mk('upper', 7, 2), ...rest];
     const drawState: GameState = {
       ...base,
       phase: 'discard',
