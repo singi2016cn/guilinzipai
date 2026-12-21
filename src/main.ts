@@ -13,6 +13,10 @@ import {
   type TutorialStep,
 } from './tutorial/lessons';
 import { createTutorialScenario } from './tutorial/scenarios';
+import {
+  buildRecord, stateKey, appendRecord, loadHistory, saveHistory, clearHistory,
+  relSeatName, actionLines, formatLog, formatMarkdown, type RoundRecord,
+} from './game/history';
 
 const app = document.getElementById('app')!;
 
@@ -199,7 +203,10 @@ function showSetup(): void {
           </div>
         </div>
         <button class="btn-primary" id="start-btn">开 局</button>
-        <button class="tutorial-entry" id="tutorial-btn" type="button"><span>新手教学</span><small>8 课 · 从认牌到出师</small></button>
+        <div class="setup-secondary">
+          <button class="tutorial-entry" id="tutorial-btn" type="button"><span>新手教学</span><small>8 课 · 从认牌到出师</small></button>
+          <button class="tutorial-entry" id="history-btn" type="button"><span>历史记录</span><small id="history-count">复盘 · 导出 log/md</small></button>
+        </div>
         <div class="feedback-links">
           <span>测试阶段 · 欢迎一起完善</span>
           <a href="${ISSUE_IDEA_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">💡 提个建议</a>
@@ -233,6 +240,11 @@ function showSetup(): void {
   });
   document.getElementById('rules-btn')!.addEventListener('click', showRules);
   document.getElementById('tutorial-btn')!.addEventListener('click', () => showTutorialHome());
+  const saved = loadHistory();
+  document.getElementById('history-count')!.textContent = saved.length
+    ? `共 ${saved.length} 局 · 复盘 / 导出`
+    : '暂无记录 · 打完一局可复盘';
+  document.getElementById('history-btn')!.addEventListener('click', showHistory);
 }
 
 // 规则介绍页：开局页右上角「?」进入，详细说明跑胡子的牌组、牌型油数、动作、翻醒与结算
@@ -414,6 +426,140 @@ function currentTutStep(): TutorialStep | null {
   if (!tutorial) return null;
   const lesson = TUTORIAL_LESSONS[tutorial.lessonIndex];
   return lesson?.steps[tutorial.stepIndex] ?? null;
+}
+
+// ===== 历史记录（issue #1）：列表 / 单局详情 / 导出 =====
+function historyDateText(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function resultBadge(rec: RoundRecord): string {
+  const r = rec.result;
+  if (r.kind === 'draw') return '<span class="hist-badge draw">荒牌流局</span>';
+  const who = relSeatName(r.winner!, rec.humanSeat, rec.playerCount);
+  const won = r.winner === rec.humanSeat;
+  const type = r.winType === 'self-draw' ? '自摸' : '点炮';
+  return `<span class="hist-badge ${won ? 'win' : 'lose'}">${who} ${type} · ${r.totalOil} 胡 / ${r.totalDuo} 子</span>`;
+}
+
+function downloadText(name: string, text: string, mime: string): void {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+function showHistory(): void {
+  clearTurnTimer();
+  game = null;
+  tutorial = null;
+  const records = loadHistory();
+  const head = `<div class="screen history-screen"><div class="history-wrap">
+    <div class="hist-head">
+      <button class="hist-back" id="hist-back" type="button">← 返回</button>
+      <h1>历史记录</h1>
+      <span class="hist-total">共 ${records.length} 局</span>
+    </div>`;
+  if (!records.length) {
+    app.innerHTML = `${head}
+      <div class="hist-empty">还没有对局记录。打完一局后，这里会保存每局的操作与结果，可复盘或导出给 AI 分析。</div>
+      <button class="btn-primary hist-back-home" id="hist-home" type="button">返回菜单</button>
+    </div></div>`;
+    document.getElementById('hist-back')!.onclick = showSetup;
+    document.getElementById('hist-home')!.onclick = showSetup;
+    return;
+  }
+
+  const rows = records.slice().reverse().map((rec) => `
+    <button class="hist-row" data-hist="${rec.id}" type="button">
+      <span class="hist-row-main">
+        <span class="hist-row-title">第 ${rec.seq} 局 · ${historyDateText(rec.at)}</span>
+        ${resultBadge(rec)}
+      </span>
+      <span class="hist-row-sub">${rec.actions.length} 步操作 · 种子 ${rec.seed} · ${rec.config.oilThreshold} 油起胡</span>
+      <span class="hist-row-arrow">›</span>
+    </button>`).join('');
+
+  app.innerHTML = `${head}
+    <div class="hist-toolbar">
+      <button class="hist-tool" id="hist-exp-log" type="button">导出全部 .log</button>
+      <button class="hist-tool" id="hist-exp-md" type="button">导出全部 .md</button>
+      <button class="hist-tool danger" id="hist-clear" type="button">清空记录</button>
+    </div>
+    <div class="hist-list">${rows}</div>
+    <p class="hist-tip">点某一局查看完整操作记录 · 导出文件可直接交给 AI 复盘分析</p>
+  </div></div>`;
+
+  document.getElementById('hist-back')!.onclick = showSetup;
+  document.getElementById('hist-exp-log')!.onclick = () =>
+    downloadText(`跑胡子历史-${records.length}局.log`, formatLog(records), 'text/plain;charset=utf-8');
+  document.getElementById('hist-exp-md')!.onclick = () =>
+    downloadText(`跑胡子历史-${records.length}局.md`, formatMarkdown(records), 'text/markdown;charset=utf-8');
+  document.getElementById('hist-clear')!.onclick = () => {
+    if (window.confirm(`确定清空全部 ${records.length} 局历史记录？此操作不可撤销。`)) {
+      clearHistory();
+      showHistory();
+    }
+  };
+  document.querySelectorAll<HTMLElement>('[data-hist]').forEach((el) => {
+    el.onclick = () => showHistoryDetail(el.dataset.hist!);
+  });
+}
+
+function showHistoryDetail(id: string): void {
+  const rec = loadHistory().find((r) => r.id === id);
+  if (!rec) { showHistory(); return; }
+  const lines = actionLines(rec);
+  const r = rec.result;
+  const resultLines: string[] = [];
+  if (r.kind === 'draw') {
+    resultLines.push('牌墙摸尽，无人胡牌，本局流局。');
+  } else {
+    resultLines.push(`底牌 ${r.baseOil} 胡${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 胡` : ''} = ${r.totalOil} 胡 → 折算 ${r.totalDuo} 子`);
+    if (r.winType === 'discard' && r.fromSeat !== undefined) {
+      resultLines.push(`放铳者：${relSeatName(r.fromSeat, rec.humanSeat, rec.playerCount)}（付 ${r.settleDuo} 子 ×2）`);
+    } else {
+      resultLines.push(`自摸：每家付 ${r.settleDuo} 子`);
+    }
+    for (const p of r.payouts ?? []) {
+      resultLines.push(`${relSeatName(p.from, rec.humanSeat, rec.playerCount)} → ${relSeatName(p.to, rec.humanSeat, rec.playerCount)}：${p.amount} 子`);
+    }
+  }
+
+  app.innerHTML = `<div class="screen history-screen"><div class="history-wrap">
+    <div class="hist-head">
+      <button class="hist-back" id="hist-detail-back" type="button">← 全部记录</button>
+      <h1>第 ${rec.seq} 局详情</h1>
+      <span class="hist-total">${historyDateText(rec.at)}</span>
+    </div>
+    <div class="hist-detail-summary">${resultBadge(rec)}</div>
+    <div class="hist-detail-block">
+      <div class="hist-block-title">操作记录 <small>${lines.length} 步</small></div>
+      <div class="hist-actions-list">${lines.map((l) => `<div class="hist-action-line">${l}</div>`).join('') || '<div class="hist-empty-inline">无操作记录</div>'}</div>
+    </div>
+    <div class="hist-detail-block">
+      <div class="hist-block-title">结算</div>
+      <div class="hist-result-lines">${resultLines.map((l) => `<div>${l}</div>`).join('')}</div>
+    </div>
+    <div class="hist-toolbar">
+      <button class="hist-tool" id="hist-one-log" type="button">导出本局 .log</button>
+      <button class="hist-tool" id="hist-one-md" type="button">导出本局 .md</button>
+    </div>
+    <p class="hist-tip">种子 ${rec.seed} · ${rec.playerCount} 人局 · ${rec.config.oilThreshold} 油起胡</p>
+  </div></div>`;
+
+  document.getElementById('hist-detail-back')!.onclick = showHistory;
+  document.getElementById('hist-one-log')!.onclick = () =>
+    downloadText(`跑胡子-第${rec.seq}局.log`, formatLog([rec]), 'text/plain;charset=utf-8');
+  document.getElementById('hist-one-md')!.onclick = () =>
+    downloadText(`跑胡子-第${rec.seq}局.md`, formatMarkdown([rec]), 'text/markdown;charset=utf-8');
 }
 
 // 教学首页：8 课列表 + 进度，按顺序解锁，已学完的课可以重学
@@ -694,10 +840,23 @@ function tutorialSuccessHTML(step: BoardStep): string {
 }
 
 // 开始一局：抽牌定庄时先展示结果，确认后再让 AI 行动；胡家连庄则直接开打
+// 历史归档（issue #1）：同一局面多次渲染只归档一次
+let lastArchivedKey = '';
+
+function archiveRoundIfNeeded(state: GameState): void {
+  if (state.phase !== 'game-over' || lastArchivedKey === stateKey(state)) return;
+  lastArchivedKey = stateKey(state);
+  const history = loadHistory();
+  const seq = history.length ? Math.max(...history.map((r) => r.seq)) + 1 : 1;
+  const next = appendRecord(history, buildRecord(state, game!.humanSeat(), seq));
+  saveHistory(next);
+}
+
 function startRound(): void {
   if (!game) return;
   selectedCardId = null;
   pendingReveal = false;
+  lastArchivedKey = '';
   game.start(false);
   if (game.lastRoundUsedDraw) {
     pendingReveal = true;
@@ -729,7 +888,10 @@ function render(state: GameState, events: { text: string }[]): void {
   const tutStep = tutRaw && tutRaw.kind === 'board' ? tutRaw : null;
   const tutBoard = Boolean(tutorial && tutStep);
 
-  // 结算
+  // 结算：先归档本局历史（胡牌与荒牌都记录），再渲染结算页
+  if (state.phase === 'game-over') {
+    archiveRoundIfNeeded(state);
+  }
   if (state.phase === 'game-over' && state.settleResult) {
     renderResult(state);
     return;

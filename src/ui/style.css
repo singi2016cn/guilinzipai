@@ -743,6 +743,54 @@ body {
 .reveal-result { font-size: 14px; color: #1f2937; margin-bottom: 6px; }
 .reveal-panel .btn-primary { margin-top: 10px; }
 
+/* ===== 历史记录（issue #1）===== */
+.setup-secondary { display: flex; gap: 8px; }
+.setup-secondary > .tutorial-entry { flex: 1; }
+.history-screen { overflow-y: auto; padding: 16px 12px 32px; background:
+  radial-gradient(circle at 50% -10%, #177857 0%, var(--felt) 55%, var(--felt-dark) 100%); }
+.history-wrap { width: min(720px, 100%); margin: 0 auto; }
+.hist-head { position: relative; display: flex; align-items: center; justify-content: center;
+  margin-bottom: 16px; color: #fff; }
+.hist-head h1 { font-size: 22px; letter-spacing: 3px; font-family: "STKaiti", "KaiTi", serif; }
+.hist-total { position: absolute; right: 0; font-size: 12px; color: #cfe9dd; }
+.hist-back { position: absolute; left: 0; background: rgba(255,255,255,.12); color: #fff;
+  border: 1px solid rgba(255,255,255,.3); border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+.hist-back:hover { background: rgba(255,255,255,.22); }
+.hist-empty, .hist-empty-inline { background: rgba(255,255,255,.9); border-radius: 14px;
+  padding: 28px 20px; text-align: center; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.hist-back-home { display: block; margin: 18px auto 0; }
+.hist-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.hist-tool { flex: 1 1 auto; min-width: 96px; padding: 10px 8px; border: 1px solid var(--card-edge);
+  border-radius: 10px; background: var(--panel); color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; }
+.hist-tool:hover { background: #eff7f3; }
+.hist-tool.danger { color: #b3261e; }
+.hist-tool.danger:hover { background: #fdecea; }
+.hist-list { display: flex; flex-direction: column; gap: 8px; }
+.hist-row { position: relative; text-align: left; border: 1px solid var(--card-edge); border-radius: 12px;
+  background: var(--panel); padding: 12px 40px 12px 14px; cursor: pointer; }
+.hist-row:hover { background: #f7fbfa; border-color: var(--accent); }
+.hist-row-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hist-row-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+.hist-row-sub { display: block; font-size: 12px; color: var(--muted); margin-top: 5px; }
+.hist-row-arrow { position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
+  font-size: 24px; color: var(--card-edge); }
+.hist-badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; }
+.hist-badge.win { background: #fde9c8; color: #8a5a00; }
+.hist-badge.lose { background: #e3f0ea; color: #0f7a58; }
+.hist-badge.draw { background: #eceff1; color: #54606a; }
+.hist-tip { color: #cfe9dd; font-size: 12px; text-align: center; margin-top: 16px; line-height: 1.6; }
+.hist-detail-summary { margin-bottom: 14px; text-align: center; }
+.hist-detail-block { background: var(--panel); border: 1px solid var(--card-edge); border-radius: 12px;
+  padding: 12px 14px; margin-bottom: 12px; }
+.hist-block-title { font-size: 14px; font-weight: 700; color: var(--accent); margin-bottom: 8px; }
+.hist-block-title small { font-weight: 400; color: var(--muted); }
+.hist-actions-list { max-height: 46vh; overflow-y: auto; }
+.hist-action-line { font-size: 13px; color: var(--ink); padding: 3px 0; border-bottom: 1px dashed #eee;
+  font-variant-numeric: tabular-nums; }
+.hist-action-line:last-child { border-bottom: none; }
+.hist-result-lines { font-size: 13px; color: var(--ink); line-height: 1.8; }
+.hist-result-lines b { color: #b07d0a; }
+
 /* 中矮屏（多数笔记本 / 1080p 窗口，高度 ≤1180）：所有牌统一等比缩小（仍是同一套双字真实字牌，
    大小样式完全一致，不简化），同时压缩留白、牌墙改紧凑排布，保证门子区都上了牌桌后仍完整可见 */
 @media (max-height: 1180px) {
