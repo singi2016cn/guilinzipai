@@ -90,60 +90,61 @@ export class LocalGame {
     for (const l of this.listeners) l(state, events);
   }
 
-  // 提交玩家动作；自动推进 AI 直到轮到玩家或结束
-  submit(action: Action): void {
+  // 提交玩家动作；autoPlay=false 时只走这一步，AI 由界面逐手推进（D-050）
+  submit(action: Action, autoPlay = true): void {
     const result = applyAction(this.state, action);
     if (result.error) return;
     this.emit(result.state, result.events);
-    this.autoPlayAI();
+    if (autoPlay) this.autoPlayAI();
+  }
+
+  // 选出当前该由 AI 执行的下一步动作（没有则返回 null）：
+  // 响应阶段按「优先级 → 出牌后的座位顺序」找座位，出牌阶段看 currentSeat
+  nextAIAction(): Action | null {
+    const s = this.state;
+    if (s.phase === 'game-over' || s.phase === 'lobby') return null;
+
+    if (s.phase === 'response' && s.lastDiscard) {
+      const discarder = s.lastDiscard.seat;
+      const passed = s.passedSeats ?? [];
+      const count = s.config.playerCount;
+      let targetSeat: number | null = null;
+      for (let tier = 0; tier < CLAIM_PRIORITY.length && targetSeat === null; tier++) {
+        for (let i = 1; i < count; i++) {
+          const seat = (discarder + i) % count;
+          if (passed.includes(seat)) continue;
+          const claims = claimsOf(s, seat);
+          if (claims.length && claimTier(claims) === tier) {
+            targetSeat = seat;
+            break;
+          }
+        }
+      }
+      // 没有可响应的座位了（正常情况下内核已把响应结束并让下家摸牌，这里只作兜底）
+      if (targetSeat === null) return null;
+      if (this.controllers[targetSeat] !== 'ai') return null; // 等玩家表态
+      return chooseAction(s, targetSeat, this.difficulty);
+    }
+
+    const seat = s.currentSeat;
+    if (this.controllers[seat] !== 'ai') return null;
+    return chooseAction(s, seat, this.difficulty);
+  }
+
+  // 只推进一步 AI，返回是否真的走了一步；供界面按节奏逐手播放，避免一口气跳到自己出牌
+  stepAI(): boolean {
+    const action = this.nextAIAction();
+    if (!action) return false;
+    const result = applyAction(this.state, action);
+    if (result.error) return false;
+    this.emit(result.state, result.events);
+    return true;
   }
 
   // AI 连续行动，直到轮到玩家或牌局结束
   autoPlayAI(): void {
     let guard = 0;
-    while (guard++ < 500) {
-      const s = this.state;
-      if (s.phase === 'game-over' || s.phase === 'lobby') break;
-
-      // 响应阶段：按「优先级 → 出牌后的座位顺序」找下一个该表态的座位。
-      // 排在前面的是玩家 → 停下来等玩家点（玩家此时看到的按钮就是最高优先级的合法响应）；
-      // 排在前面的是 AI → 由 AI 决定（碰/吃/胡 或过）；AI 过只代表它自己放弃，响应继续等后面的人
-      if (s.phase === 'response' && s.lastDiscard) {
-        const discarder = s.lastDiscard.seat;
-        const passed = s.passedSeats ?? [];
-        const count = s.config.playerCount;
-        let targetSeat: number | null = null;
-        for (let tier = 0; tier < CLAIM_PRIORITY.length && targetSeat === null; tier++) {
-          for (let i = 1; i < count; i++) {
-            const seat = (discarder + i) % count;
-            if (passed.includes(seat)) continue;
-            const claims = claimsOf(s, seat);
-            if (claims.length && claimTier(claims) === tier) {
-              targetSeat = seat;
-              break;
-            }
-          }
-        }
-        // 没有可响应的座位了（正常情况下内核已把响应结束并让下家摸牌，这里只作兜底）
-        if (targetSeat === null) break;
-        if (this.controllers[targetSeat] !== 'ai') break; // 等玩家表态
-        const action = chooseAction(s, targetSeat, this.difficulty);
-        if (!action) break;
-        const result = applyAction(s, action);
-        if (result.error) break;
-        this.emit(result.state, result.events);
-        continue;
-      }
-
-      // 摸牌/出牌阶段
-      const seat = s.currentSeat;
-      if (this.controllers[seat] !== 'ai') break;
-      const action = chooseAction(s, seat, this.difficulty);
-      if (!action) break;
-      const result = applyAction(s, action);
-      if (result.error) break;
-      this.emit(result.state, result.events);
-    }
+    while (guard++ < 500 && this.stepAI()) { /* 逐步推进，最多 500 步防死循环 */ }
   }
 
   // 人类座位编号

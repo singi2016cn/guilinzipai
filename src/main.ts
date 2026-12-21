@@ -83,6 +83,32 @@ function clearTurnTimer(): void {
   }
 }
 
+// AI 出手节奏（D-050）：开局 / 我自己打完一手后，不再一口气把电脑全部走完再停到我出牌，
+// 而是逐手推进、每步留一点间隔，让玩家看清庄家和别家摸牌、出牌、响应。
+const AI_STEP_MS = 620;
+// 新开局的第一手（庄家 / 别家先动）留更长的间隔，别点完「开始出牌」就瞬间跳到自己
+const AI_FIRST_MS = 900;
+let aiStepTimer: number | undefined;
+
+function clearAISteps(): void {
+  if (aiStepTimer !== undefined) {
+    window.clearTimeout(aiStepTimer);
+    aiStepTimer = undefined;
+  }
+}
+
+function playAISteps(delay = AI_STEP_MS): void {
+  clearAISteps();
+  aiStepTimer = window.setTimeout(stepAIOnce, delay);
+}
+
+function stepAIOnce(): void {
+  aiStepTimer = undefined;
+  if (!game || tutorial || pendingReveal) return;
+  if (!game.stepAI()) return; // 轮到玩家 / 结算 / 没有可走的 AI 动作
+  playAISteps();
+}
+
 // 倒计时结束：自动帮你行动（出牌按 AI 策略选一张；响应能胡则胡，否则过）
 function autoActOnTimeout(isResponse: boolean): void {
   if (!game) return;
@@ -1089,6 +1115,7 @@ function archiveRoundIfNeeded(state: GameState): void {
 
 function startRound(): void {
   if (!game) return;
+  clearAISteps();
   selectedCardId = null;
   pendingReveal = false;
   lastArchivedKey = '';
@@ -1097,7 +1124,7 @@ function startRound(): void {
     pendingReveal = true;
     render(game.state, []);
   } else {
-    game.autoPlayAI();
+    playAISteps(AI_FIRST_MS);
   }
 }
 
@@ -1105,7 +1132,7 @@ function dismissReveal(): void {
   if (!game || !pendingReveal) return;
   pendingReveal = false;
   render(game.state, []);
-  game.autoPlayAI();
+  playAISteps(AI_FIRST_MS);
 }
 
 function render(state: GameState, events: { text: string }[]): void {
@@ -1728,7 +1755,9 @@ function submit(action: Action): void {
   }
   if (!game) return;
   selectedCardId = null;
-  game.submit(action);
+  // 只走我这一步，电脑由 playAISteps 逐手推进，不要一口气跳到我下一次出牌（D-050）
+  game.submit(action, false);
+  playAISteps();
 }
 
 // 胡牌展示：把胡家的整套牌一小组一小组摊出来（桌上已亮门子 + 手牌拆出的门子），

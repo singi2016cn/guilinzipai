@@ -317,3 +317,24 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     expect(r.state.players[0].hand.some((c) => usedIds.has(c.id))).toBe(false);
   });
 });
+
+// D-050：界面按节奏逐手播放 AI，不用一口气跳到玩家出牌；这里验证步进接口
+describe('AI 逐手推进（stepAI）', () => {
+  it('submit(action, false) 只走玩家这一手；stepAI 每次只推进一步，直到轮到自己', () => {
+    const disc = mk('lower', 7, 9);
+    const state = craft([[disc, ...loose(0)], loose(1), loose(2)], {
+      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc },
+    });
+    const g = localWith(state);
+    g.submit({ type: 'discard', seat: 0, cardId: disc.id }, false);
+    // 只记了玩家这一手，电脑一步都还没走
+    expect(g.state.log).toHaveLength(1);
+
+    let steps = 0;
+    while (steps < 50 && g.stepAI()) steps++;
+    expect(steps).toBeGreaterThan(0);
+    // 每一步恰好一条动作记录，推完停在轮到自己（或等自己响应）
+    expect(g.state.log).toHaveLength(1 + steps);
+    expect(g.humanActions().length).toBeGreaterThan(0);
+  });
+});
