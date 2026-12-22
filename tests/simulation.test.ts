@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import type { GameState, Action, Card } from '../src/core/types';
 import { createGame, applyAction, legalActions } from '../src/core/game';
-import { chooseAction } from '../src/ai/ai';
+import { analyzeHand, chooseAction } from '../src/ai/ai';
+import { buildDeck, sortHand } from '../src/core/cards';
+import type { Meld } from '../src/core/types';
 
 // 用 AI 驱动所有座位，验证一局能从头打到尾、牌数守恒、不会死循环
 function playOne(seed: number): { rounds: number; steps: number; result: GameState; conserved: boolean } {
@@ -154,5 +156,181 @@ describe('AI 出牌决策', () => {
     expect(action?.type).toBe('discard');
     // 应打出孤张之一（小写八 / 大写九），而不是拆掉能成大小搭的三张
     expect(['lower8-1', 'upper9-1']).toContain(action!.cardId);
+  });
+});
+
+describe('AI 默认策略：油够前提下最短胡牌（D-061）', () => {
+  const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
+    id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
+    color: [2, 7, 10].includes(r) ? 'red' : 'black',
+  } as Card);
+
+  function craft(hand: Card[], opts: {
+    phase?: GameState['phase'];
+    currentSeat?: number;
+    lastDraw?: { seat: number; card: Card };
+    lastDiscard?: { seat: number; card: Card };
+    melds?: Meld[];
+  } = {}): GameState {
+    const base = createGame(
+      { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' },
+      { fixedDealer: 0 },
+    );
+    const melds = opts.melds ?? [];
+    const used = new Set<string>([
+      ...hand.map((c) => c.id),
+      ...melds.flatMap((m) => m.cards.map((c) => c.id)),
+      ...(opts.lastDiscard ? [opts.lastDiscard.card.id] : []),
+    ]);
+    return {
+      ...base,
+      phase: opts.phase ?? 'discard',
+      currentSeat: opts.currentSeat ?? 0,
+      players: [0, 1, 2].map((seat) => ({
+        seat,
+        hand: sortHand(seat === 0 ? hand : [mk('upper', 9, 10 + seat)]),
+        melds: seat === 0 ? melds : [],
+        online: true,
+        isHost: seat === 0,
+        isDealer: seat === 0,
+      })),
+      wall: buildDeck().filter((c) => !used.has(c.id)),
+      discards: opts.lastDiscard ? [{ seat: 1, card: opts.lastDiscard.card }] : [],
+      lastDiscard: opts.lastDiscard,
+      lastDraw: opts.lastDraw,
+      dealerDraw: undefined,
+      passedSeats: [],
+      log: [],
+    };
+  }
+
+  function visibleOf(state: GameState, seat: number): number[] {
+    const seen = new Set<string>();
+    const counts = new Array(20).fill(0);
+    const add = (c: Card) => {
+      if (seen.has(c.id)) return;
+      seen.add(c.id);
+      counts[(c.case === 'upper' ? 10 : 0) + c.rank - 1]++;
+    };
+    const me = state.players[seat];
+    me.hand.forEach(add);
+    me.melds.forEach((m) => m.cards.forEach(add));
+    state.discards.forEach((d) => add(d.card));
+    if (state.lastDiscard) add(state.lastDiscard.card);
+    for (const p of state.players) {
+      if (p.seat === seat) continue;
+      for (const m of p.melds) if (!m.concealed) m.cards.forEach(add);
+    }
+    return counts;
+  }
+
+  // 20 张听牌手牌：四张同牌（锁定的扫穿）+ 4 个三张比 + 一对将 + 2 张搭子（听大写七 / 十）
+  const tenpaiHand = (): Card[] => [
+    mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3), mk('upper', 5, 4),
+    mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+    mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+    mk('lower', 2, 2), mk('lower', 7, 1), mk('lower', 10, 1),
+    mk('upper', 2, 2), mk('upper', 7, 1), mk('upper', 10, 1),
+    mk('lower', 9, 1), mk('lower', 9, 2),
+    mk('upper', 8, 1), mk('upper', 9, 2),
+  ];
+
+  it('听牌评估：还差 1 次摸牌，油数达标', () => {
+    const hand = tenpaiHand();
+    const state = craft(hand, {
+      phase: 'response', currentSeat: 1,
+      lastDiscard: { seat: 1, card: mk('lower', 4, 9) },
+    });
+    const ev = analyzeHand(hand, [], state.config, visibleOf(state, 0), 1);
+    expect(ev.missing).toBe(1);
+    expect(ev.oil).toBeGreaterThanOrEqual(10);
+    expect(ev.feasible).toBe(true);
+    expect(ev.discardFaces).toEqual([]);
+  });
+
+  it('听牌时直接打出多余的那张牌，不拆听牌结构', () => {
+    const junk = mk('upper', 4, 1);
+    const hand = [...tenpaiHand(), junk];
+    const state = craft(hand, {
+      phase: 'discard', currentSeat: 0,
+      lastDraw: { seat: 0, card: junk },
+    });
+    const action = chooseAction(state, 0, 'normal');
+    expect(action?.type).toBe('discard');
+    expect(action?.cardId).toBe(junk.id);
+  });
+
+  it('油数优先：更短的路径油不够时不走，宁可多换一张保油数达标', () => {
+    // 8 张手牌：两个大写一二三（各 6 油）需要留对子做坎才能凑到 12 油；
+    // 只求最短（缺 1 张）的结构只有 6 油 < 10，油数达标的最短路径是缺 2 张、12 油
+    const hand = [
+      mk('upper', 1, 1), mk('upper', 1, 2), mk('upper', 2, 1), mk('upper', 3, 1),
+      mk('upper', 7, 1), mk('upper', 7, 2), mk('upper', 8, 1), mk('upper', 9, 1),
+    ];
+    const state = craft(hand, { phase: 'discard', currentSeat: 0 });
+    const ev = analyzeHand(hand, [], state.config, visibleOf(state, 0), 0);
+    expect(ev.feasible).toBe(true);
+    expect(ev.missing).toBe(2);
+    expect(ev.oil).toBe(12);
+    // 同一手牌把门槛降到 6 油：最短路径变为缺 1 张（但只有 6 油，默认 10 油起胡不达标）
+    const cheap = analyzeHand(hand, [], { ...state.config, oilThreshold: 6 }, visibleOf(state, 0), 0);
+    expect(cheap.missing).toBe(1);
+    expect(cheap.oil).toBe(6);
+    const action = chooseAction(state, 0, 'normal');
+    expect(action?.type).toBe('discard');
+    // 打掉的必须是低油结构里的散牌（大写九 或 多余的大写一），保留做坎的对子与一二三
+    expect(['upper9-1', 'upper1-1', 'upper1-2']).toContain(action!.cardId);
+  });
+
+  it('响应：碰能缩短胡牌路径时碰', () => {
+    const quadL6: Meld = {
+      type: 'saochuan',
+      cards: [mk('lower', 6, 1), mk('lower', 6, 2), mk('lower', 6, 3), mk('lower', 6, 4)],
+      concealed: true,
+    };
+    // 桌上已有 1 组四张比（9 油）；手牌 16 张：4 个比 + 小五对 + 大写八九搭子
+    // 不碰：4 比 + 搭子 + 将，缺 1 张；碰后打掉搭子一张、留另一张做将胚，同样缺 1 张但多 1 油
+    const hand = [
+      mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+      mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+      mk('lower', 2, 2), mk('lower', 7, 1), mk('lower', 10, 1),
+      mk('upper', 2, 2), mk('upper', 7, 1), mk('upper', 10, 1),
+      mk('lower', 5, 1), mk('lower', 5, 2),
+      mk('upper', 8, 1), mk('upper', 9, 1),
+    ];
+    const target = mk('lower', 5, 9);
+    const state = craft(hand, {
+      phase: 'response', currentSeat: 1,
+      lastDiscard: { seat: 1, card: target },
+      melds: [quadL6],
+    });
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['peng', 'pass']);
+    expect(chooseAction(state, 0, 'normal')?.type).toBe('peng');
+  });
+
+  it('响应：碰不能让胡牌更快或油更高时选择过', () => {
+    const quadU10: Meld = {
+      type: 'saochuan',
+      cards: [mk('upper', 10, 1), mk('upper', 10, 2), mk('upper', 10, 3), mk('upper', 10, 4)],
+      concealed: true,
+    };
+    // 桌上已有大写十扫穿（12 油）；手牌 16 张：4 个比 + 小五对 + 大写二三搭子（可补成壹贰叁 6 油）
+    // 不碰：4 比 + 搭子 + 小五将，缺 1 张、30 油；碰掉小五后只能留单张做将胚，同样缺 1 张但少 5 油
+    const hand = [
+      mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+      mk('lower', 2, 2), mk('lower', 7, 1), mk('lower', 10, 1),
+      mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+      mk('upper', 4, 1), mk('upper', 5, 1), mk('upper', 6, 1),
+      mk('upper', 2, 2), mk('upper', 3, 2),
+      mk('lower', 5, 1), mk('lower', 5, 2),
+    ];
+    const target = mk('lower', 5, 9);
+    const state = craft(hand, {
+      phase: 'response', currentSeat: 1,
+      lastDiscard: { seat: 1, card: target },
+      melds: [quadU10],
+    });
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['peng', 'pass']);
+    expect(chooseAction(state, 0, 'normal')?.type).toBe('pass');
   });
 });

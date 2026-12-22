@@ -1681,7 +1681,7 @@ function render(state: GameState, events: { text: string }[]): void {
         </div>
         ${!tutBoard && !pendingReveal && ((last && isMyTurn) || chongduoEvent) ? `<div class="toast">${chongduoEvent?.text ?? last!.text}</div>` : ''}
       </div>
-      ${actionHTML}
+      <div class="actions-slot">${actionHTML}</div>
     </div>
     ${revealHTML}
     ${tutBoard && tutorial?.boardDone && tutStep ? tutorialSuccessHTML(tutStep) : ''}`;

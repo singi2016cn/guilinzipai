@@ -222,7 +222,8 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     g.submit({ type: 'discard', seat: 0, cardId: disc.id });
     expect(g.state.players[1].melds).toHaveLength(1);
     expect(g.state.players[1].melds[0].type).toBe('kaiduo');
-    expect(g.state.players[2].melds).toHaveLength(0);
+    // 座位 2 不能碰这张小五（开舵先拿）；之后 AI 自己吃别的牌成顺子不受此限
+    expect(g.state.players[2].melds.some((m) => m.type === 'peng')).toBe(false);
   });
 
   it('强制扫时不会给玩家留下「打出去让别人碰」的选择', () => {
