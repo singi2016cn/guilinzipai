@@ -237,7 +237,7 @@ function showSetup(): void {
       <button class="help-btn" id="rules-btn" type="button" aria-label="查看规则介绍" title="规则介绍">?</button>
       <div class="setup-card">
         <h1>跑胡子</h1>
-        <div class="sub">又叫扯大二、吃大二 · 单机版 你 vs 电脑<br>3 人局（不足 3 人时由电脑 AI 托管）· 10 油起胡 · 首局/荒庄抽牌定庄，胡牌者连庄</div>
+        <div class="sub">单机版 · 你 vs 电脑 · 3 人局 · 10 油起胡</div>
         <div class="field">
           <label>起胡油数 <span class="hint">（最少 10 油，默认 10 油）</span></label>
           <div class="seg" id="seg-oil">
@@ -261,7 +261,7 @@ function showSetup(): void {
           </div>
         </div>
         <div class="field">
-          <label>每次出牌时间 <span class="hint">（默认 30 秒，可选 30 / 60 / 90 秒）</span></label>
+          <label>每次出牌时间 <span class="hint">（默认 30 秒）</span></label>
           <div class="seg" id="seg-turn">
             <button data-v="30" class="on">30 秒</button>
             <button data-v="60">60 秒</button>
