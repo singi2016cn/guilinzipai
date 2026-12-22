@@ -120,6 +120,7 @@ function visibleCounts(state: GameState, seat: number): number[] {
 export interface HandEval {
   missing: number;         // 还需要的摸牌次数（越少越快胡）
   oil: number;             // 按最优结构预计可达的总油数（含比区已有油）
+  outs: number;            // 可补张数（还缺的牌还能摸到多少张，同距离同油数时作「别的好处」比较）
   feasible: boolean;       // 是否满足起胡油数
   discardFaces: number[];  // 当前应弃掉的牌面（按张数重复；出牌阶段用来选打哪张）
 }
@@ -166,7 +167,7 @@ export function analyzeHand(
     if (rem % 3 === 0) combos.push({ m3: rem / 3, m4 });
   }
   if (combos.length === 0) {
-    return { missing: 99, oil: tableOil + lockedOil, feasible: false, discardFaces: [] };
+    return { missing: 99, oil: tableOil + lockedOil, outs: 0, feasible: false, discardFaces: [] };
   }
 
   // 组合数：用来估算「还缺的牌有多少张能摸到」（outs），只作为同油数同距离时的优先级
@@ -374,7 +375,7 @@ export function analyzeHand(
     }
   }
   if (bestKept < 0) {
-    return { missing: 99, oil: tableOil + lockedOil, feasible: false, discardFaces: [] };
+    return { missing: 99, oil: tableOil + lockedOil, outs: 0, feasible: false, discardFaces: [] };
   }
 
   // 回溯出具体弃牌牌面：找一条达到 bestKept / bestScore 的分配路径
@@ -500,25 +501,35 @@ export function analyzeHand(
   return {
     missing: T - bestKept,
     oil: tableOil + lockedOil + Math.floor(bestScore / OUT_BASE),
+    outs: bestScore % OUT_BASE,
     feasible,
     discardFaces,
   };
 }
 
+// 比较两个局面的最短胡牌评估：油数达标优先，其次换牌越少越快胡，
+// 同距离再比油数（得油）、再比可补张数（别的好处）；完全相同返回 false（调用方保持原动作，如过牌）
 function betterEval(a: HandEval, b: HandEval): boolean {
   if (a.feasible !== b.feasible) return a.feasible;
   if (a.missing !== b.missing) return a.missing < b.missing;
   if (a.oil !== b.oil) return a.oil > b.oil;
+  if (a.outs !== b.outs) return a.outs > b.outs;
   return false;
 }
 
 // 执行一个动作后，按我方手牌的最短胡牌距离评估
 function evaluateAction(state: GameState, seat: number, action: Action): HandEval {
+  // 过牌：手牌不变，直接按回合间手牌评估（不应用 applyAction，避免提前摸到下一张牌偷看牌墙）
+  if (action.type === 'pass') {
+    const me = state.players[seat];
+    return analyzeHand(me.hand, me.melds, state.config, visibleCounts(state, seat), 1);
+  }
   const res = applyAction(state, action);
-  if (res.error) return { missing: 99, oil: 0, feasible: false, discardFaces: [] };
+  if (res.error) return { missing: 99, oil: 0, outs: 0, feasible: false, discardFaces: [] };
   const st = res.state;
   const player = st.players[seat];
-  // 行动后若立刻轮到自己出牌（还没弃牌）按出牌阶段评估；否则（过牌 / 重舵免打）按回合间评估
+  // 行动后若立刻轮到自己出牌（还没弃牌，例如吃 / 碰 / 自摸吃）按出牌阶段评估；
+  // 否则（重舵免打跳到下家）按回合间评估
   const offset: 0 | 1 = st.phase === 'discard' && st.currentSeat === seat ? 0 : 1;
   return analyzeHand(player.hand, player.melds, st.config, visibleCounts(st, seat), offset);
 }

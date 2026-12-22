@@ -3,6 +3,7 @@ import type { GameState, Action, Card } from '../src/core/types';
 import { createGame, applyAction, legalActions } from '../src/core/game';
 import { analyzeHand, chooseAction } from '../src/ai/ai';
 import { buildDeck, sortHand } from '../src/core/cards';
+import { sumOil } from '../src/core/melds';
 import type { Meld } from '../src/core/types';
 
 // 用 AI 驱动所有座位，验证一局能从头打到尾、牌数守恒、不会死循环
@@ -159,70 +160,73 @@ describe('AI 出牌决策', () => {
   });
 });
 
+const mkCard = (c: 'lower' | 'upper', r: number, i: number): Card => ({
+  id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
+  color: [2, 7, 10].includes(r) ? 'red' : 'black',
+} as Card);
+
+function craftState(hand: Card[], opts: {
+  phase?: GameState['phase'];
+  currentSeat?: number;
+  lastDraw?: { seat: number; card: Card };
+  lastDiscard?: { seat: number; card: Card };
+  melds?: Meld[];
+} = {}): GameState {
+  const base = createGame(
+    { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' },
+    { fixedDealer: 0 },
+  );
+  const melds = opts.melds ?? [];
+  const used = new Set<string>([
+    ...hand.map((c) => c.id),
+    ...melds.flatMap((m) => m.cards.map((c) => c.id)),
+    ...(opts.lastDiscard ? [opts.lastDiscard.card.id] : []),
+  ]);
+  return {
+    ...base,
+    phase: opts.phase ?? 'discard',
+    currentSeat: opts.currentSeat ?? 0,
+    players: [0, 1, 2].map((seat) => ({
+      seat,
+      hand: sortHand(seat === 0 ? hand : [mkCard('upper', 9, 10 + seat)]),
+      melds: seat === 0 ? melds : [],
+      online: true,
+      isHost: seat === 0,
+      isDealer: seat === 0,
+    })),
+    wall: buildDeck().filter((c) => !used.has(c.id)),
+    discards: opts.lastDiscard ? [{ seat: opts.lastDiscard.seat, card: opts.lastDiscard.card }] : [],
+    lastDiscard: opts.lastDiscard,
+    lastDraw: opts.lastDraw,
+    dealerDraw: undefined,
+    passedSeats: [],
+    log: [],
+  };
+}
+
+function visibleOf(state: GameState, seat: number): number[] {
+  const seen = new Set<string>();
+  const counts = new Array(20).fill(0);
+  const add = (c: Card) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    counts[(c.case === 'upper' ? 10 : 0) + c.rank - 1]++;
+  };
+  const me = state.players[seat];
+  me.hand.forEach(add);
+  me.melds.forEach((m) => m.cards.forEach(add));
+  state.discards.forEach((d) => add(d.card));
+  if (state.lastDiscard) add(state.lastDiscard.card);
+  for (const p of state.players) {
+    if (p.seat === seat) continue;
+    for (const m of p.melds) if (!m.concealed) m.cards.forEach(add);
+  }
+  return counts;
+}
+
 describe('AI 默认策略：油够前提下最短胡牌（D-061）', () => {
-  const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
-    id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
-    color: [2, 7, 10].includes(r) ? 'red' : 'black',
-  } as Card);
-
-  function craft(hand: Card[], opts: {
-    phase?: GameState['phase'];
-    currentSeat?: number;
-    lastDraw?: { seat: number; card: Card };
-    lastDiscard?: { seat: number; card: Card };
-    melds?: Meld[];
-  } = {}): GameState {
-    const base = createGame(
-      { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' },
-      { fixedDealer: 0 },
-    );
-    const melds = opts.melds ?? [];
-    const used = new Set<string>([
-      ...hand.map((c) => c.id),
-      ...melds.flatMap((m) => m.cards.map((c) => c.id)),
-      ...(opts.lastDiscard ? [opts.lastDiscard.card.id] : []),
-    ]);
-    return {
-      ...base,
-      phase: opts.phase ?? 'discard',
-      currentSeat: opts.currentSeat ?? 0,
-      players: [0, 1, 2].map((seat) => ({
-        seat,
-        hand: sortHand(seat === 0 ? hand : [mk('upper', 9, 10 + seat)]),
-        melds: seat === 0 ? melds : [],
-        online: true,
-        isHost: seat === 0,
-        isDealer: seat === 0,
-      })),
-      wall: buildDeck().filter((c) => !used.has(c.id)),
-      discards: opts.lastDiscard ? [{ seat: 1, card: opts.lastDiscard.card }] : [],
-      lastDiscard: opts.lastDiscard,
-      lastDraw: opts.lastDraw,
-      dealerDraw: undefined,
-      passedSeats: [],
-      log: [],
-    };
-  }
-
-  function visibleOf(state: GameState, seat: number): number[] {
-    const seen = new Set<string>();
-    const counts = new Array(20).fill(0);
-    const add = (c: Card) => {
-      if (seen.has(c.id)) return;
-      seen.add(c.id);
-      counts[(c.case === 'upper' ? 10 : 0) + c.rank - 1]++;
-    };
-    const me = state.players[seat];
-    me.hand.forEach(add);
-    me.melds.forEach((m) => m.cards.forEach(add));
-    state.discards.forEach((d) => add(d.card));
-    if (state.lastDiscard) add(state.lastDiscard.card);
-    for (const p of state.players) {
-      if (p.seat === seat) continue;
-      for (const m of p.melds) if (!m.concealed) m.cards.forEach(add);
-    }
-    return counts;
-  }
+  const mk = mkCard;
+  const craft = craftState;
 
   // 20 张听牌手牌：四张同牌（锁定的扫穿）+ 4 个三张比 + 一对将 + 2 张搭子（听大写七 / 十）
   const tenpaiHand = (): Card[] => [
@@ -332,5 +336,119 @@ describe('AI 默认策略：油够前提下最短胡牌（D-061）', () => {
     });
     expect(legalActions(state, 0).map((a) => a.type)).toEqual(['peng', 'pass']);
     expect(chooseAction(state, 0, 'normal')?.type).toBe('pass');
+  });
+});
+
+describe('吃牌策略：有利才吃 + 下火（D-063）', () => {
+  const mk = mkCard;
+
+  // 造一个「下家（座位 2）打出 target」的响应局面，让座位 0（下下家，可吃）决策
+  function responseState(hand: Card[], target: Card, melds: Meld[] = []): GameState {
+    return craftState(hand, {
+      phase: 'response',
+      currentSeat: 2,
+      lastDiscard: { seat: 2, card: target },
+      melds,
+    });
+  }
+
+  it('吃牌无利时不吃：吃后同样缺 1 张但油更低，选择过', () => {
+    const quadU10: Meld = {
+      type: 'saochuan',
+      cards: [mk('upper', 10, 1), mk('upper', 10, 2), mk('upper', 10, 3), mk('upper', 10, 4)],
+      concealed: true,
+    };
+    // 桌上大写十扫穿（12 油）；手牌 16 张：4 个比 + 小五将 + 大写二三搭子
+    // 过牌：缺 1 张、油 30；吃小四成顺子：同样缺 1 张但油只有 27 / 15，不如不吃
+    const hand = [
+      mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+      mk('lower', 2, 2), mk('lower', 7, 1), mk('lower', 10, 1),
+      mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+      mk('upper', 4, 1), mk('upper', 5, 1), mk('upper', 6, 1),
+      mk('upper', 2, 2), mk('upper', 3, 2),
+      mk('lower', 5, 1), mk('lower', 5, 2),
+    ];
+    const state = responseState(hand, mk('lower', 4, 9), [quadU10]);
+    const legal = legalActions(state, 0);
+    expect(legal.some((a) => a.type === 'chi')).toBe(true);
+    expect(legal.some((a) => a.type === 'pass')).toBe(true);
+    expect(chooseAction(state, 0, 'normal')?.type).toBe('pass');
+  });
+
+  it('吃牌可以得油：同样缺 3 张时，吃二七十比过牌多油 → 吃（含下火比计油）', () => {
+    const hand = [
+      mk('lower', 3, 1), mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 6, 1),
+      mk('lower', 9, 1), mk('lower', 10, 1), mk('lower', 10, 2),
+      mk('upper', 2, 1), mk('upper', 2, 2), mk('upper', 3, 1), mk('upper', 4, 1),
+      mk('upper', 5, 1), mk('upper', 6, 1), mk('upper', 6, 2), mk('upper', 7, 1),
+      mk('upper', 7, 2), mk('upper', 8, 1), mk('upper', 8, 2), mk('upper', 9, 1),
+      mk('upper', 10, 3),
+    ];
+    const state = responseState(hand, mk('upper', 10, 9));
+    const choice = chooseAction(state, 0, 'normal');
+    expect(choice?.type).toBe('chi');
+    expect(choice?.meldType).toBe('two-seven-ten');
+    const applied = applyAction(state, choice!);
+    // 主比二七十 6 油 + 手里同牌面大写十凑成的下火二七十 6 油
+    expect(applied.state.players[0].melds.some((m) => m.xiahuo)).toBe(true);
+    expect(sumOil(applied.state.players[0].melds)).toBe(12);
+  });
+
+  it('吃牌缩短胡牌路径：吃后比不吃少摸 1 张 → 吃', () => {
+    const quadL6: Meld = {
+      type: 'saochuan',
+      cards: [mk('lower', 6, 1), mk('lower', 6, 2), mk('lower', 6, 3), mk('lower', 6, 4)],
+      concealed: true,
+    };
+    const hand = [
+      mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+      mk('lower', 2, 2), mk('lower', 7, 1), mk('lower', 10, 1),
+      mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+      mk('lower', 9, 1), mk('lower', 9, 2),
+      mk('upper', 2, 2), mk('upper', 7, 2),
+      mk('lower', 8, 1), mk('upper', 8, 1), mk('lower', 4, 1),
+    ];
+    const state = responseState(hand, mk('upper', 10, 9), [quadL6]);
+    const choice = chooseAction(state, 0, 'normal');
+    expect(choice?.type).toBe('chi');
+    expect(choice?.meldType).toBe('two-seven-ten');
+  });
+
+  it('吃牌自动下火：吃大写三成壹贰叁，手里另一组壹贰叁一并下火并计油', () => {
+    const hand = [
+      mk('upper', 1, 1), mk('upper', 2, 1),
+      mk('upper', 1, 2), mk('upper', 2, 2), mk('upper', 3, 2),
+      mk('lower', 9, 1), mk('lower', 9, 2),
+      mk('lower', 4, 1), mk('upper', 6, 1), mk('lower', 8, 1),
+    ];
+    const state = responseState(hand, mk('upper', 3, 9));
+    const legal = legalActions(state, 0);
+    expect(legal.some((a) => a.type === 'chi')).toBe(true);
+    const choice = chooseAction(state, 0, 'normal');
+    expect(choice?.type).toBe('chi');
+    const applied = applyAction(state, choice!);
+    const melds = applied.state.players[0].melds;
+    expect(melds).toHaveLength(2);
+    expect(melds.filter((m) => m.xiahuo).length).toBe(1);
+    expect(sumOil(melds)).toBe(12);
+    // 下火用到的同牌面（大写三）已全部离手，没有违规残留
+    expect(applied.state.players[0].hand.some((c) => c.case === 'upper' && c.rank === 3)).toBe(false);
+  });
+
+  it('自摸吃无利时不吃：吃与直接打牌等价时选择打牌', () => {
+    const drawn = mk('upper', 4, 9);
+    const hand = [
+      mk('upper', 2, 1), mk('upper', 3, 1), drawn,
+      mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+      mk('lower', 7, 1), mk('lower', 8, 1), mk('lower', 9, 1),
+    ];
+    const state = craftState(hand, {
+      phase: 'discard',
+      currentSeat: 0,
+      lastDraw: { seat: 0, card: drawn },
+    });
+    const legal = legalActions(state, 0);
+    expect(legal.some((a) => a.type === 'chi')).toBe(true);
+    expect(chooseAction(state, 0, 'normal')?.type).toBe('discard');
   });
 });
