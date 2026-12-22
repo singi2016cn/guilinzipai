@@ -211,6 +211,58 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(acts.every((a) => a.type === 'kan')).toBe(true);
     expect(acts.some((a) => a.type === 'discard')).toBe(false);
   });
+
+  // 响应别人弃牌时，扫穿 / 开舵同样是强制动作：只给这一个选项，不能过、不能吃、不能碰
+  it('响应弃牌：比区已有坎 → 只能扫穿，不能过也不能吃', () => {
+    const target = mk('lower', 5, 9);
+    const kan: Meld = {
+      type: 'kan', concealed: true,
+      cards: [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)],
+    };
+    // 上家（座位 2）打出小五；我是下家，手里有小四、小六本来可以吃，但扫穿强制
+    const state = craft(
+      [[mk('lower', 4, 1), mk('lower', 6, 1), ...loose(0)], loose(1), loose(2)],
+      {
+        phase: 'response', currentSeat: 2, lastDiscard: { seat: 2, card: target },
+        discards: [{ seat: 2, card: target }], melds: [[kan], [], []],
+      },
+    );
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['saochuan']);
+  });
+
+  it('响应弃牌：手牌三张同牌 → 只能开舵，不能过也不能吃', () => {
+    const target = mk('lower', 5, 9);
+    const state = craft(
+      [[mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), mk('lower', 4, 1), mk('lower', 6, 1), ...loose(0)], loose(1), loose(2)],
+      {
+        phase: 'response', currentSeat: 2, lastDiscard: { seat: 2, card: target },
+        discards: [{ seat: 2, card: target }],
+      },
+    );
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['kaiduo']);
+  });
+
+  it('响应弃牌：能胡时只给「胡」，不给过 / 吃 / 强制比（有胡必胡）', () => {
+    const target = mk('lower', 5, 9);
+    const kan: Meld = {
+      type: 'kan', concealed: true,
+      cards: [mk('upper', 3, 1), mk('upper', 3, 2), mk('upper', 3, 3)],
+    };
+    // 大三坎 6 油 + 大一二三 6 油 = 12 油；小四小六接上家打出的小五成顺子，小八对作将
+    const hand0 = [
+      mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 4),
+      mk('lower', 4, 1), mk('lower', 6, 1),
+      mk('lower', 8, 1), mk('lower', 8, 2),
+    ];
+    const state = craft(
+      [hand0, loose(1), loose(1)],
+      {
+        phase: 'response', currentSeat: 2, lastDiscard: { seat: 2, card: target },
+        discards: [{ seat: 2, card: target }], melds: [[kan], [], []],
+      },
+    );
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['hu']);
+  });
 });
 
 // issue #4：能胡的时候可以不开发招，直接胡；胡牌优先级高于强制比

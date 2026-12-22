@@ -360,24 +360,27 @@ export function legalActions(state: GameState, seat: number): Action[] {
     if (state.lastDiscard.seat === seat) return [];
     // 本次弃牌已经过牌的座位不能再响应（也不能重复过牌）
     if (state.passedSeats?.includes(seat)) return [];
-    const actions: Action[] = [];
     const sameAll = matchingInHand(player.hand, target); // 手牌中同牌面张数
-    // 有胡必胡
+    // 有胡必胡，且胡优先于强制比（D-047）：能胡时只给「胡」，不给过 / 吃 / 强制比
     if (checkWin({ ...player, hand: [...player.hand, target] }, state.config).canWin) {
-      actions.push({ type: 'hu', seat, cardId: target.id });
+      return [{ type: 'hu', seat, cardId: target.id }];
     }
+    // 扫穿 / 开舵是强制动作：能做就必须做，不能过、不能吃、不能碰，内核只给这一个选项。
     // 比区已有同牌面比时，这张弃牌接上去：盖的（坎 / 扫穿）接盖成扫穿、亮的（碰 / 开舵）接亮成开舵
     const sameMeld = sameFaceMeld(player.melds, target);
     if (sameMeld) {
-      actions.push({
+      return [{
         type: sameMeld.concealed ? 'saochuan' : 'kaiduo',
         seat,
         cardId: target.id,
-      });
-    } else if (sameAll.length >= 3) {
+      }];
+    }
+    if (sameAll.length >= 3) {
       // 开舵优先于碰：手牌有三张同牌 → 强制开舵（四张同牌亮出），此时不提供碰
-      actions.push({ type: 'kaiduo', seat, cardId: target.id });
-    } else if (sameAll.length >= 2) {
+      return [{ type: 'kaiduo', seat, cardId: target.id }];
+    }
+    const actions: Action[] = [];
+    if (sameAll.length >= 2) {
       actions.push({ type: 'peng', seat, cardId: target.id });
     }
     if (nextSeat(state.lastDiscard.seat, state.config.playerCount) === seat) {

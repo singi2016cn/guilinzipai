@@ -5,7 +5,7 @@ import { sumOil, meldOil, lockedSameGroups } from './core/melds';
 import { groupHand, meldStackCards, MELD_LABELS } from './core/grouping';
 import { chooseAction } from './ai/ai';
 import { LocalGame } from './game/localGame';
-import { applyAction } from './core/game';
+import { applyAction, createGame } from './core/game';
 import {
   TUTORIAL_LESSONS,
   type BoardStep,
@@ -117,7 +117,9 @@ function autoActOnTimeout(isResponse: boolean): void {
   const seat = game.humanSeat();
   let act: Action | undefined;
   if (isResponse) {
-    act = acts.find((a) => a.type === 'hu') ?? acts.find((a) => a.type === 'pass');
+    act = acts.find((a) => a.type === 'hu')
+      ?? acts.find((a) => a.type === 'saochuan' || a.type === 'kaiduo')
+      ?? acts.find((a) => a.type === 'pass');
   } else {
     const pick = chooseAction(game.state, seat, 'normal');
     act = (pick && acts.find(
@@ -371,13 +373,13 @@ function showRules(): void {
           </table></div>
           <ul>
             <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到比区，称为下火；下火的比紧跟在主比后面排开。反过来，吃进来后手里同牌面的牌若下火不出去（只能留着再打掉），这个吃法就不给——不能「吃一张大一、又打一张大一」。</li>
-            <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 &gt; 碰 &gt; 吃。扫、扫穿、开舵都是<b>强制动作</b>——能扫一定扫、能开舵一定开舵，此时不能打牌（也就不能把牌打出去让别人碰）、不能碰。</li>
+            <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 &gt; 碰 &gt; 吃。扫、扫穿、开舵都是<b>强制动作</b>——能扫一定扫、能开舵一定开舵：自己摸牌后不能打牌（也就不能把牌打出去让别人碰）、不能碰；响应别人弃牌时能扫穿 / 开舵，就<b>不能过、不能吃、不能碰</b>，只能做这个比。</li>
             <li><b>开舵优先于碰</b>：同一张弃牌，能开舵（手里已有三张同牌）就一定开舵，不能碰；能胡先胡；然后才是碰；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
             <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进比区，不能拆开打、不能拆成对、也不能拿去吃或下火；<b>四张一样的更不能拆</b>——起手就直接留在手上（不自动扫穿），整组锁住：不能打出去、不能拆成对、不能拿去吃或下火，胡牌时整组算一个扫穿。</li>
             <li><b>过牌只代表自己不要</b>：你点了「过」，其他家仍然可以继续碰 / 吃 / 胡，等所有能响应的家都表过态才结束。</li>
             <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到比区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
-            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可；自己摸牌后也可以选择直接出牌——但摸到的牌<b>能扫 / 扫穿 / 开舵时就必须成那个比</b>，不能打牌；<b>能胡时先胡</b>（手牌已成胡，或者摸到的第四张并进原来的比后正好成胡，都可以不开舵直接胡，油数照算）。</li>
+            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可（能扫穿 / 开舵时没有「过」，只能做强制比）；自己摸牌后也可以选择直接出牌——但摸到的牌<b>能扫 / 扫穿 / 开舵时就必须成那个比</b>，不能打牌；<b>能胡时先胡</b>（手牌已成胡，或者摸到的第四张并进原来的比后正好成胡，都可以不开舵直接胡，油数照算）。</li>
           </ul>
         </section>
 
@@ -1207,17 +1209,20 @@ function render(state: GameState, events: { text: string }[]): void {
     : [];
   const DRAW_OP_LABEL: Record<string, string> = { hu: '可胡', kan: '可扫', saochuan: '可扫穿', kaiduo: '可开舵', chi: '可吃' };
   const DRAW_OP_BTN: Record<string, string> = { hu: '胡', kan: '扫', saochuan: '扫穿', kaiduo: '开舵', chi: '吃' };
-  // 强制比（扫 / 扫穿 / 开舵）：能做就必须做，不能打牌、不能碰
+  // 强制比（扫 / 扫穿 / 开舵）：能做就必须做，不能打牌、不能碰；
+  // 响应别人弃牌时的扫穿 / 开舵同样强制，不能过、不能吃
   const MELD_BTN: Record<string, string> = { kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
-  const forcedMeld = meldAction && !canHu && state.phase === 'discard' ? meldAction : null;
-  // 强制比的提示：能做就必须做（不能打牌、不能碰）
+  const forcedMeld = meldAction && !canHu ? meldAction : null;
+  // 强制比的提示：能做就必须做（摸牌后不能打牌 / 不能碰；响应时不能过 / 不能吃）
   const drawHintText = drawOps.length
     ? (forcedMeld
         ? `必须${MELD_BTN[forcedMeld.type]}（不能打牌） · 点下方「${MELD_BTN[forcedMeld.type]}」`
         : drawOps.length === 1
           ? `${DRAW_OP_LABEL[drawOps[0].type]} · 点下方「${DRAW_OP_BTN[drawOps[0].type]}」`
           : `${drawOps.map((o) => DRAW_OP_LABEL[o.type]).join(' / ')} · 点下方对应按钮`)
-    : '';
+    : (isResponseTurn && forcedMeld
+        ? `必须${MELD_BTN[forcedMeld.type]}（不能过、不能吃） · 点下方「${MELD_BTN[forcedMeld.type]}」`
+        : '');
 
   // 对手块：只显示头像、家名与暗牌背（比和出牌各自放到该玩家自己的区域）
   const opponentHTML = (seat: number): string => {
@@ -1480,7 +1485,9 @@ function render(state: GameState, events: { text: string }[]): void {
       });
       if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
     }
-    if (mustRespond) actionHTML += `<button class="secondary${recBtn('pass') ? ' rec' : ''}" data-act="pass">过${recBtn('pass') ? recTag : ''}</button>`;
+    if (mustRespond && humanActions.some((a) => a.type === 'pass')) {
+      actionHTML += `<button class="secondary${recBtn('pass') ? ' rec' : ''}" data-act="pass">过${recBtn('pass') ? recTag : ''}</button>`;
+    }
     actionHTML += '</div>';
   }
 
@@ -1598,10 +1605,15 @@ function render(state: GameState, events: { text: string }[]): void {
       if (acts.length > 0 && acts.every((a) => a.type === 'pass')) submit(acts[0]);
     }, 300);
   }
-  // 强制比：摸牌后能扫 / 扫穿 / 开舵就必须做（不能打牌、不能碰），自动执行（教学流程不自动执行）
-  if (!tutBoard && !pendingReveal && !isResponseTurn && forcedMeld) {
+  // 强制比：摸牌后能扫 / 扫穿 / 开舵就必须做（不能打牌、不能碰），
+  // 响应别人弃牌时能扫穿 / 开舵也必须做（不能过、不能吃），自动执行（教学流程不自动执行）
+  if (!tutBoard && !pendingReveal && forcedMeld) {
     window.setTimeout(() => {
-      if (!game || game.state.phase !== 'discard' || game.state.currentSeat !== me) return;
+      if (!game) return;
+      const st = game.state;
+      if (st.phase !== 'discard' && st.phase !== 'response') return;
+      if (st.phase === 'discard' && st.currentSeat !== me) return;
+      if (st.phase === 'response' && !st.lastDiscard) return;
       const acts = game.humanActions();
       const f = acts.find((a) => a.type === forcedMeld.type);
       if (f) submit(f);
@@ -1914,4 +1926,27 @@ function renderResult(state: GameState): void {
 }
 
 
-showSetup();
+// 本地复现 issue #9（仅开发环境，访问 http://localhost:5173/?repro=issue9）：
+// 用该局种子 168009539 + 上家（座位 2）连庄还原发牌，让庄家先打出「一」，
+// 停在我可以「扫穿」的前一步，方便验证「扫穿后重舵免打、下家直接摸牌」。
+function bootIssue9Repro(): boolean {
+  if (!import.meta.env.DEV) return false;
+  if (new URLSearchParams(location.search).get('repro') !== 'issue9') return false;
+  const s0 = createGame(
+    { ...cfg, seed: 168009539, playerCount: 3, oilThreshold: 10, wakeMode: 'up-down', selfDrawMode: 'plus-one' },
+    { fixedDealer: 2 },
+  );
+  const one = s0.players[2].hand.find((c) => c.case === 'lower' && c.rank === 1);
+  if (!one) return false;
+  const acted = applyAction(s0, { type: 'discard', seat: 2, cardId: one.id });
+  if (acted.error) return false;
+  game = new LocalGame(s0.config, 'normal');
+  game.onChange(render);
+  game.state = { ...acted.state, round: 2 };
+  tutorial = null;
+  pendingReveal = false;
+  render(game.state, acted.events);
+  return true;
+}
+
+if (!bootIssue9Repro()) showSetup();
