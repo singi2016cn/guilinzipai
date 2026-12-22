@@ -95,6 +95,15 @@ function clearTurnTimer(): void {
   }
 }
 
+// 强制动作（扫 / 扫穿 / 开舵 / 开招）自动执行定时器（D-060）：强制动作不用玩家手动点
+let forcedMeldTimer: number | undefined;
+function clearForcedMeldTimer(): void {
+  if (forcedMeldTimer !== undefined) {
+    window.clearTimeout(forcedMeldTimer);
+    forcedMeldTimer = undefined;
+  }
+}
+
 // AI 出手节奏（D-050）：开局 / 我自己打完一手后，不再一口气把电脑全部走完再停到我出牌，
 // 而是逐手推进、每步留一点间隔，让玩家看清庄家和别家摸牌、出牌、响应。
 const AI_STEP_MS = 620;
@@ -437,9 +446,9 @@ function showRules(): void {
         <section class="rule-sec">
           <h2><i>9</i>界面与操作提示</h2>
           <ul>
-            <li>手牌按「比」自动分组并标出油数；轮到你出牌时，直接点击想打出的那张手牌即可。吃、碰、胡、扫、扫穿按钮会出现在手牌上方，不想响应点「过」。</li>
-            <li><b>点牌成比</b>：可碰 / 吃 / 扫 / 扫穿 / 开舵 / 开招时，手牌里会用到的那几张会带彩色角标（碰金、吃青、扫紫、扫穿橙、开舵 / 开招粉）——<b>点一下带角标的手牌</b>就能成比，不必点按钮；一张牌能成多种比时按「胡 &gt; 开舵 / 开招 / 扫穿 &gt; 碰 &gt; 吃」取最高，多种吃法时先选一个再点「确认吃」。</li>
-            <li><b>操作提示与辅助（默认关闭）</b>：轮到你时，手牌上方会提示当前该做什么（如「点击一张手牌选中，再点「出牌」打出」「可以碰：点击对应按钮，或点「过」」）；点一张手牌只是<b>选中</b>并提示它能做什么，再点「出牌」或对应动作按钮才执行——全部操作由你自己来，不会自动帮你出牌 / 过牌 / 扫。点右上角「辅助 开 / 关」可开启辅助：显示 AI 推荐（「荐」标，策略与电脑相同）并按「比」自动整理手牌（关闭时手牌按牌面排序平铺）。设置会记住。</li>
+            <li>手牌默认按牌面排序平铺（开启辅助后按「比」自动分组整理并标出油数）；轮到你摸牌后，<b>直接点击想打出的那张手牌即可打出</b>（不用再点「出牌」）。胡、吃、碰、过按钮会出现在手牌上方，不想响应点「过」。</li>
+            <li><b>角标与强制动作</b>：可碰 / 吃 / 扫 / 扫穿 / 开舵 / 开招时，手牌里会用到的那几张会带彩色角标（碰金、吃青、扫紫、扫穿橙、开舵 / 开招粉）；<b>扫 / 扫穿 / 开舵 / 开招是强制动作，会自动执行</b>，不用手动点；吃是可选的（点「吃·xxx」按钮，或点「过」不吃直接出牌）；响应别人弃牌时点带角标的手牌会高亮对应按钮。</li>
+            <li><b>操作提示与辅助（默认关闭）</b>：轮到你时，手牌上方会提示当前该做什么（如「点击一张手牌直接打出」「可以碰：点击对应按钮，或点「过」」「必须扫（自动执行）…」）。点右上角「辅助 开 / 关」可开启辅助：显示 AI 推荐（「荐」标，策略与电脑相同）并按「比」自动整理手牌（关闭时手牌平铺）。设置会记住。</li>
             <li><b>重舵免打</b>：桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——<b>四张同牌合计有 2 组及以上</b>就是重舵（比区已亮 / 已盖的开舵、开招、扫穿，加上手上锁着的四张同牌都算，如比区一个扫穿 + 手上四张同牌），做完吃 / 碰 / 扫 / 开舵 / 开招这些比后<b>不用再打牌</b>，直接由下家摸牌；起手就带重舵的照常打牌，只在听牌时免打。</li>
             <li>比区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组比竖着堆成一摞——<b>从上往下数的第一张就是压在最下面那张</b>（被上面的牌盖住、只露上端字），所以吃进来的那张（以及下火比里同牌面的那张）就放在第一张；其余牌依次叠上来，最后一张完整可见。多组比从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙用一张牌背表示，另标「牌墙 N 张」。</li>
             <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
@@ -1154,6 +1163,7 @@ function dismissReveal(): void {
 function render(state: GameState, events: { text: string }[]): void {
   if (!game) return;
   clearTurnTimer();
+  clearForcedMeldTimer();
   selectedCardId = null; // 每次重渲染清空选中的手牌（点牌选中由 bindUI 维护，D-056）
   const last = events[events.length - 1];
   // 重舵免打：即便立即轮到下家，也把「重舵免打」提示显示出来（D-037）
@@ -1526,27 +1536,20 @@ function render(state: GameState, events: { text: string }[]): void {
     const names = [...new Set(keys.map(meldKeyLabel))];
     if (isResponseTurn) {
       if (canHu) return '可以胡！点击「胡」';
-      if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能过、不能吃）：点击「${meldBtnLabel(forcedMeld)}」`;
+      if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能过、不能吃，自动执行）…`;
       if (sel && names.length) return `已选 ${cardLabel(sel)}：可${names.join(' / ')}，点击对应按钮`;
       const res = [canPeng ? '碰' : '', canChi ? '吃' : ''].filter(Boolean).join(' / ');
       if (res) return `可以${res}：点击对应按钮，或点「过」`;
       return '你无法响应：点击「过」继续';
     }
-    // 出牌阶段
+    // 出牌阶段（D-060）：摸牌后点击手牌直接打出；扫 / 扫穿 / 开舵自动执行
     if (canHu) return '可以胡！点击「胡」';
-    if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能打牌）：点击「${meldBtnLabel(forcedMeld)}」`;
-    if (sel) {
-      const canPlay = humanActions.some((a) => a.type === 'discard' && a.cardId === sel.id);
-      if (names.length && canPlay) return `已选 ${cardLabel(sel)}：可${names.join(' / ')}，点击对应按钮；或点「出牌」打出`;
-      if (names.length) return `已选 ${cardLabel(sel)}：可${names.join(' / ')}，点击对应按钮`;
-      if (canPlay) return `已选 ${cardLabel(sel)}：点击「出牌」打出`;
-      return `已选 ${cardLabel(sel)}：这张牌不能打出`;
-    }
+    if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能打牌，自动执行）…`;
     if (selfChiKey) {
-      if (declinedSelfChi) return '已过（不吃）：点击一张手牌选中，再点「出牌」打出';
-      return '可以吃（可选）：点「吃」或点「过」不吃；也可点击手牌选中后点「出牌」打出';
+      if (declinedSelfChi) return '已过（不吃）：点击一张手牌直接打出';
+      return '可以吃（可选）：点「吃」或点「过」不吃；也可直接点击一张手牌打出';
     }
-    return '点击一张手牌选中，再点「出牌」打出';
+    return '点击一张手牌直接打出';
   };
   const hintText = computeHint(null);
 
@@ -1576,10 +1579,6 @@ function render(state: GameState, events: { text: string }[]): void {
         actionHTML += `<button class="secondary chi-opt${isRec ? ' rec' : ''}" data-chi="${index}" data-hi="chi${index}">吃·${face}${isRec ? recTag : ''}</button>`;
       });
       if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
-    }
-    // 出牌按钮（D-056）：参考斗地主——先点手牌选中，再点「出牌」打出
-    if (!isResponseTurn && canDiscard) {
-      actionHTML += `<button class="play-btn" id="play-btn" data-act="discard" disabled>出牌</button>`;
     }
     // 自摸吃可以「过」（issue #10）：不吃就直接出牌，只有舵 / 扫 / 扫穿 / 开招是强制的
     if (!tutBoard && !isResponseTurn && selfChiKey && !declinedSelfChi) {
@@ -1696,8 +1695,23 @@ function render(state: GameState, events: { text: string }[]): void {
   if (myTurn && !tutBoard) {
     startTurnTimer(isResponseTurn ? RESPONSE_SECONDS : TURN_SECONDS);
   }
-  // 不再自动过牌、也不自动执行强制比（D-056）：全部操作由玩家自己点，
-  // 提示条会告诉玩家当前该做什么；只有倒计时超时才自动兜底（autoActOnTimeout）。
+  // 强制动作自动执行（D-060）：扫 / 扫穿 / 开舵 / 开招是强制的，不用玩家手动点按钮；
+  // 胡优先于强制动作（D-047），能胡时 forcedMeld 为 null，只显示「胡」由玩家自己点；
+  // 倒计时超时仍由 autoActOnTimeout 兜底。
+  clearForcedMeldTimer();
+  if (!tutBoard && !pendingReveal && myTurn && forcedMeld) {
+    forcedMeldTimer = window.setTimeout(() => {
+      forcedMeldTimer = undefined;
+      if (!game) return;
+      const st = game.state;
+      if (st.phase !== 'discard' && st.phase !== 'response') return;
+      if (st.phase === 'discard' && st.currentSeat !== me) return;
+      if (st.phase === 'response' && !st.lastDiscard) return;
+      const acts = game.humanActions();
+      const f = acts.find((a) => a.type === forcedMeld.type);
+      if (f) submit(f);
+    }, 650);
+  }
   // 手牌全部成比但油数不够胡时，重新摸一张（避免无牌可打、牌局卡住）
   if (!tutBoard && !pendingReveal && !isResponseTurn && isMyTurn) {
     window.setTimeout(() => {
@@ -1729,18 +1743,12 @@ function bindUI(
     hu: 0, kaiduo: 1, saochuan: 1, peng: 2, kan: 2, chi: 3,
   };
 
-  // 选中一张手牌（D-056）：点牌只选中并提示能做什么，不直接执行；再点「出牌」/ 动作按钮才操作
+  // 响应阶段选中一张手牌（D-056）：点牌只选中并提示能做什么、高亮对应动作按钮；出牌阶段点牌直接打出（D-060）
   const selectCard = (id: string | null): void => {
     selectedCardId = id;
     document.querySelectorAll('.my-hand .card.selected, .drawn-card.selected')
       .forEach((c) => c.classList.remove('selected'));
     if (id) document.querySelector(`[data-card="${id}"]`)?.classList.add('selected');
-    const playBtn = document.getElementById('play-btn') as HTMLButtonElement | null;
-    if (playBtn) {
-      const canPlay = !!id && humanActions.some((a) => a.type === 'discard' && a.cardId === id);
-      playBtn.disabled = !canPlay;
-      playBtn.classList.toggle('ready', canPlay);
-    }
     // 高亮选中牌可用的动作按钮
     document.querySelectorAll('.actions button.hint').forEach((b) => b.classList.remove('hint'));
     if (id) {
@@ -1757,7 +1765,7 @@ function bindUI(
     if (hintEl) hintEl.textContent = computeHint(id);
   };
 
-  // 点牌交互（D-056，参考斗地主）：点手牌选中、再点「出牌」或动作按钮；教学流程仍点牌直接执行
+  // 点牌交互（D-056 / D-060）：出牌阶段点手牌直接打出；响应阶段点牌选中并高亮按钮；教学流程点牌直接执行
   document.querySelectorAll('[data-card]').forEach((el) => {
     el.addEventListener('click', () => {
       const cardEl = el as HTMLElement;
@@ -1786,11 +1794,18 @@ function bindUI(
         return;
       }
       if (!cardEl.classList.contains('selectable')) return;
+      // 摸牌后（出牌阶段）：点击手牌直接打出，不需要再点「出牌」（D-060）
+      if (!isResponseTurn) {
+        const discard = humanActions.find((a) => a.type === 'discard' && a.cardId === id);
+        if (discard) submit(discard);
+        return;
+      }
+      // 响应阶段：点带角标的牌选中并高亮对应动作按钮
+      if (!meldKeys.length) return;
       if (selectedCardId === id) {
         selectCard(null);
         return;
       }
-      if (isResponseTurn && !meldKeys.length) return;
       selectCard(id);
     });
   });
@@ -1798,12 +1813,6 @@ function bindUI(
   document.querySelectorAll('[data-act]').forEach((el) => {
     el.addEventListener('click', () => {
       const type = (el as HTMLElement).dataset.act as Action['type'];
-      if (type === 'discard') {
-        // 「出牌」按钮：打出当前选中的那张手牌
-        const act = humanActions.find((a) => a.type === 'discard' && a.cardId === selectedCardId);
-        if (act) submit(act);
-        return;
-      }
       const act = humanActions.find((a) => a.type === type)
         ?? { type, seat: game!.humanSeat() } as Action;
       submit(act);
@@ -1906,6 +1915,7 @@ function submit(action: Action): void {
   }
   if (!game) return;
   selectedCardId = null;
+  clearForcedMeldTimer();
   // 只走我这一步，电脑由 playAISteps 逐手推进，不要一口气跳到我下一次出牌（D-050）
   game.submit(action, false);
   playAISteps();

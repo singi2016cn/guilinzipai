@@ -611,12 +611,8 @@ body {
 }
 .actions button { position: relative; }
 .actions button.hu.rec { background: #e53935; color: #fff; }
-/* 点牌选中交互（D-056）：未选中时「出牌」置灰；选中手牌可用的动作按钮加脉冲描边 */
+/* 点牌交互（D-056 / D-060）：按钮不可用时置灰；选中手牌可用的动作按钮加脉冲描边 */
 .actions button:disabled { opacity: .38; cursor: not-allowed; }
-.actions button.play-btn.ready {
-  box-shadow: 0 0 0 2px #fff, 0 0 16px rgba(255,215,106,.95);
-  outline: 2px solid #ffd76a; outline-offset: 2px;
-}
 .actions button.hint {
   box-shadow: 0 0 0 2px #fff, 0 0 16px rgba(255,215,106,.95);
   outline: 2px solid #ffd76a; outline-offset: 2px;
