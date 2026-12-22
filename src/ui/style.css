@@ -78,6 +78,16 @@ body {
 }
 .btn-primary:active { transform: scale(.98); }
 .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--card-edge); }
+/* 开局页声音开关（D-068）：背景音乐 / 打牌音效 */
+.setup-audio { display: flex; gap: 8px; margin-top: 10px; }
+.setup-audio-btn {
+  flex: 1; padding: 9px 10px; border: 1.5px solid var(--card-edge); background: #fff;
+  border-radius: 10px; font-size: 12px; color: var(--muted); cursor: pointer;
+  white-space: nowrap; font-family: inherit; transition: .15s;
+}
+.setup-audio-btn.on { border-color: var(--accent); color: var(--accent); background: #eff7f3; font-weight: 600; }
+.setup-audio-btn.off { opacity: .7; }
+.setup-audio-btn:active { transform: scale(.97); }
 
 /* 规则介绍页：可纵向滚动，白底卡片按小节排布 */
 .screen.rules-screen {
@@ -169,8 +179,19 @@ body {
 }
 .ai-hint-toggle.on { background: rgba(255,215,106,.22); color: var(--gold); border-color: rgba(255,215,106,.7); }
 .ai-hint-toggle:active { transform: scale(.94); }
-/* HUD 右侧：AI 推荐开关 + GitHub 反馈入口 */
-.hud-right { display: flex; align-items: center; gap: 6px; }
+/* 音乐 / 音效开关（D-068）：HUD 与开局页共用，开启金色描边，关闭半透明 */
+.audio-toggle {
+  background: rgba(255,255,255,.14); color: rgba(255,255,255,.75);
+  border: 1px solid rgba(255,255,255,.3); border-radius: 99px;
+  padding: 3px 9px; font-size: 12px; font-family: sans-serif; cursor: pointer;
+  white-space: nowrap; transition: .12s;
+}
+.audio-toggle.on { background: rgba(255,215,106,.22); color: var(--gold); border-color: rgba(255,215,106,.7); }
+.audio-toggle.off { opacity: .58; }
+.audio-toggle:active { transform: scale(.94); }
+/* HUD 右侧：下一局 + 音乐/音效 + AI 推荐开关 + GitHub 反馈入口（窄屏自动换行，避免被裁切） */
+.hud { flex-wrap: wrap; row-gap: 4px; }
+.hud-right { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .feedback-btn {
   display: inline-flex; align-items: center;
   background: rgba(255,255,255,.14); color: rgba(255,255,255,.8);

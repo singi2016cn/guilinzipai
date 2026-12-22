@@ -1,5 +1,5 @@
 import './ui/style.css';
-import type { Action, GameConfig, GameState, Card, Meld, WakeRound } from './core/types';
+import type { Action, GameConfig, GameState, GameEvent, Card, Meld, WakeRound } from './core/types';
 import { cardLabel, sortHand } from './core/cards';
 import { sumOil, meldOil, lockedSameGroups } from './core/melds';
 import { groupHand, meldStackCards, meldLabel } from './core/grouping';
@@ -21,6 +21,7 @@ import {
   collectBugReport, buildIssueUrlResult, formatBugReportMarkdown, bugIssueTitle,
   type BugEnv, type BugReport,
 } from './game/bugReport';
+import { audio, type SfxName } from './ui/audio';
 
 const app = document.getElementById('app')!;
 
@@ -38,6 +39,72 @@ const REPO_URL = 'https://github.com/singi2016cn/guilinzipai';
 const ISSUE_CHOOSE_URL = `${REPO_URL}/issues/new/choose`;
 const ISSUE_BUG_URL = `${REPO_URL}/issues/new?template=bug_report.md`;
 const ISSUE_IDEA_URL = `${REPO_URL}/issues/new?template=feature_request.md`;
+
+// ===== 音效与背景音乐（D-068）=====
+// 首次用户手势解锁 AudioContext 并开始播放背景音乐（浏览器自动播放策略要求）；
+// 音乐 / 音效可分别开关，按钮带 data-audio 属性，由全局点击委托统一切换并刷新界面。
+function refreshAudioControls(): void {
+  const mOn = audio.musicEnabled;
+  const sOn = audio.sfxEnabled;
+  document.querySelectorAll<HTMLButtonElement>('[data-audio="music"]').forEach((btn) => {
+    btn.classList.toggle('on', mOn);
+    btn.classList.toggle('off', !mOn);
+    btn.title = `背景音乐：${mOn ? '开' : '关'}（点击切换）`;
+    btn.textContent = btn.dataset.full === '1' ? `背景音乐：${mOn ? '开' : '关'}` : '音乐';
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-audio="sfx"]').forEach((btn) => {
+    btn.classList.toggle('on', sOn);
+    btn.classList.toggle('off', !sOn);
+    btn.title = `打牌音效：${sOn ? '开' : '关'}（点击切换）`;
+    btn.textContent = btn.dataset.full === '1' ? `打牌音效：${sOn ? '开' : '关'}` : '音效';
+  });
+}
+
+function playEventSounds(events: GameEvent[]): void {
+  for (const ev of events) {
+    switch (ev.type) {
+      case 'start': audio.playSfx('start'); break;
+      case 'draw': audio.playSfx('draw'); break;
+      case 'discard': audio.playSfx('discard'); break;
+      case 'pass': audio.playSfx('pass'); break;
+      case 'peng': audio.playSfx('peng'); break;
+      case 'chi': audio.playSfx('chi'); break;
+      case 'kan':
+      case 'kaiduo':
+      case 'saochuan': audio.playSfx('meld'); break;
+      case 'chongduo': audio.playSfx('chongduo'); break;
+      case 'hu': audio.playSfx('hu'); break;
+      case 'draw-game': audio.playSfx('lose'); break;
+      default: break;
+    }
+  }
+}
+
+function playActionSfx(type: Action['type']): void {
+  const map: Partial<Record<Action['type'], SfxName>> = {
+    discard: 'discard', pass: 'pass', peng: 'peng', chi: 'chi',
+    kan: 'meld', kaiduo: 'meld', saochuan: 'meld', hu: 'hu',
+  };
+  const name = map[type];
+  if (name) audio.playSfx(name);
+}
+
+window.addEventListener('pointerdown', (e) => {
+  audio.unlock();
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.my-hand .card')) audio.playSfx('select');
+  else if (target?.closest('button')) audio.playSfx('click');
+}, { passive: true });
+window.addEventListener('keydown', () => audio.unlock());
+// 兜底：键盘激活 / 程序化点击等没有 pointerdown 的交互也能解锁音频
+window.addEventListener('click', () => audio.unlock(), { capture: true });
+document.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-audio]');
+  if (!btn) return;
+  if (btn.dataset.audio === 'music') audio.toggleMusic();
+  else audio.toggleSfx();
+  refreshAudioControls();
+});
 
 // 一键报 Bug 自动建单：用构建时注入的 token 直接调 GitHub API 创建 Issue。
 // token 来自 .env.local（本地）或仓库 Secret（CI），源码里不含明文；
@@ -272,6 +339,10 @@ function showSetup(): void {
         <div class="setup-secondary">
           <button class="tutorial-entry" id="tutorial-btn" type="button"><span>新手教学</span><small>8 课 · 从认牌到出师</small></button>
           <button class="tutorial-entry" id="history-btn" type="button"><span>历史记录</span><small id="history-count">复盘 · 导出 log/md</small></button>
+        </div>
+        <div class="setup-audio">
+          <button class="setup-audio-btn${audio.musicEnabled ? ' on' : ' off'}" data-audio="music" data-full="1" type="button">背景音乐：${audio.musicEnabled ? '开' : '关'}</button>
+          <button class="setup-audio-btn${audio.sfxEnabled ? ' on' : ' off'}" data-audio="sfx" data-full="1" type="button">打牌音效：${audio.sfxEnabled ? '开' : '关'}</button>
         </div>
         <div class="feedback-links">
           <span>测试阶段 · 欢迎一起完善</span>
@@ -1108,6 +1179,7 @@ function tutorialSubmit(action: Action): void {
   if (action.type === 'hu') {
     // 胡牌任务保留当前牌面 + 成功卡片讲解，不直接跳到结算页
     tutorial.boardDone = true;
+    playActionSfx('hu');
     render(game.state, []);
     return;
   }
@@ -1117,6 +1189,7 @@ function tutorialSubmit(action: Action): void {
     render(game.state, []);
     return;
   }
+  playActionSfx(action.type);
   game.state = res.state;
   tutorial.boardDone = true;
   render(game.state, []);
@@ -1168,10 +1241,11 @@ function dismissReveal(): void {
   playAISteps(AI_FIRST_MS);
 }
 
-function render(state: GameState, events: { text: string }[]): void {
+function render(state: GameState, events: GameEvent[]): void {
   if (!game) return;
   clearTurnTimer();
   clearForcedMeldTimer();
+  if (events.length) playEventSounds(events);
   selectedCardId = null; // 每次重渲染清空选中的手牌（点牌选中由 bindUI 维护，D-056）
   const last = events[events.length - 1];
   // 重舵免打：即便立即轮到下家，也把「重舵免打」提示显示出来（D-037）
@@ -1650,6 +1724,8 @@ function render(state: GameState, events: { text: string }[]): void {
         <span class="pill">牌墙 ${state.wall.length}</span>
         <div class="hud-right">
           <button class="next-round-btn" id="next-round-btn" type="button" title="直接开始下一局：当前这局不结算，重新抽牌定庄接着打">下一局</button>
+          <button class="audio-toggle${audio.musicEnabled ? ' on' : ' off'}" data-audio="music" type="button" title="背景音乐：${audio.musicEnabled ? '开' : '关'}（点击切换）">音乐</button>
+          <button class="audio-toggle${audio.sfxEnabled ? ' on' : ' off'}" data-audio="sfx" type="button" title="打牌音效：${audio.sfxEnabled ? '开' : '关'}（点击切换）">音效</button>
           <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="辅助：默认开启，显示 AI 推荐（荐标）并按比自动整理手牌；点击可关闭（关闭后手牌按牌面平铺）">辅助 ${aiHintOn ? '开' : '关'}</button>
           <button class="bug-report-btn" id="bug-report-btn" type="button" title="一键提交 Bug：自动附上本局日志、三家手牌与牌桌状态">报Bug</button>
           <a class="feedback-btn" href="${ISSUE_CHOOSE_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">反馈</a>
