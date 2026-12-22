@@ -232,7 +232,7 @@ describe('比接第四张：同牌组不能被拆散', () => {
     expect(melds[0].cards.some((c) => c.id === target.id)).toBe(true);
   });
 
-  it('比区已有碰（亮）+ 别人打出第四张 → 开舵（四张全亮）', () => {
+  it('比区已有碰（亮）+ 别人打出第四张 → 开舵（牌型名「舵」，四张全亮）', () => {
     const target = mk('lower', 5, 4);
     const pengCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
     const peng: Meld = { type: 'peng', cards: pengCards, concealed: false };
@@ -252,6 +252,7 @@ describe('比接第四张：同牌组不能被拆散', () => {
     expect(melds[0].type).toBe('kaiduo');
     expect(melds[0].concealed).toBe(false);
     expect(melds[0].cards).toHaveLength(4);
+    expect(melds[0].fromPeng).toBe(true); // 碰 + 第 4 张 → 开舵
   });
 
   it('像「一二三」这种混合比不能接第四张（只有整组同牌面的比才行）', () => {

@@ -148,7 +148,8 @@ export function actionLine(action: Action): string {
       body = `扫穿 ${labelOf(action.cardId)}`;
       break;
     case 'kaiduo':
-      body = `开舵 ${labelOf(action.cardId)}`;
+      // 比区已有碰再接第 4 张叫「开舵」，手牌三张 + 别人打出第 4 张叫「开招」
+      body = `${action.fromPeng === false ? '开招' : '开舵'} ${labelOf(action.cardId)}`;
       break;
     case 'hu':
       body = '胡牌';

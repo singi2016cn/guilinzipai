@@ -17,6 +17,12 @@ const MELD_ACTION_LABEL: Record<string, string> = {
   chi: '吃', peng: '碰', kan: '扫', kaiduo: '开舵', saochuan: '扫穿',
 };
 
+// 开舵 vs 开招：比区已有碰再接第 4 张叫「开舵」，手牌三张 + 别人打出第 4 张叫「开招」
+function meldActionLabel(action: Action): string {
+  if (action.type === 'kaiduo') return action.fromPeng === false ? '开招' : '开舵';
+  return MELD_ACTION_LABEL[action.type] ?? action.type;
+}
+
 export const DEFAULT_CONFIG: GameConfig = {
   playerCount: 3,
   oilThreshold: MIN_OIL_THRESHOLD,
@@ -235,7 +241,7 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
       // 比区已有同牌面的比：盖的（扫）接成扫穿，亮的（碰）接成开舵
       return sameMeld.concealed
         ? { type: 'saochuan', seat, cardId: drawn.id }
-        : { type: 'kaiduo', seat, cardId: drawn.id };
+        : { type: 'kaiduo', seat, cardId: drawn.id, fromPeng: true };
     }
   }
   // 手里已有三张以上同牌：这一组不能拆开，只能整组成比（D-030）
@@ -279,6 +285,7 @@ function applySelfMeld(
       cards: sortHand([...consumed.cards, target]),
       concealed: consumed.concealed,
       claimedId: target.id,
+      ...(consumed.type === 'peng' ? { fromPeng: true } : {}),
     }
     : {
       type,
@@ -365,19 +372,20 @@ export function legalActions(state: GameState, seat: number): Action[] {
     if (checkWin({ ...player, hand: [...player.hand, target] }, state.config).canWin) {
       return [{ type: 'hu', seat, cardId: target.id }];
     }
-    // 扫穿 / 开舵是强制动作：能做就必须做，不能过、不能吃、不能碰，内核只给这一个选项。
-    // 比区已有同牌面比时，这张弃牌接上去：盖的（坎 / 扫穿）接盖成扫穿、亮的（碰 / 开舵）接亮成开舵
+    // 扫穿 / 开舵 / 开招是强制动作：能做就必须做，不能过、不能吃、不能碰，内核只给这一个选项。
+    // 比区已有同牌面比时，这张弃牌接上去：盖的（坎 / 扫穿）接盖成扫穿、亮的（碰）接亮成开舵
     const sameMeld = sameFaceMeld(player.melds, target);
     if (sameMeld) {
       return [{
         type: sameMeld.concealed ? 'saochuan' : 'kaiduo',
         seat,
         cardId: target.id,
+        ...(sameMeld.concealed ? {} : { fromPeng: true }),
       }];
     }
     if (sameAll.length >= 3) {
-      // 开舵优先于碰：手牌有三张同牌 → 强制开舵（四张同牌亮出），此时不提供碰
-      return [{ type: 'kaiduo', seat, cardId: target.id }];
+      // 手牌有三张同牌 + 别人打出第 4 张 → 开招（四张同牌亮出，不是开舵），此时不提供碰
+      return [{ type: 'kaiduo', seat, cardId: target.id, fromPeng: false }];
     }
     const actions: Action[] = [];
     if (sameAll.length >= 2) {
@@ -440,7 +448,7 @@ function commitClaim(
   };
   const meldEvent = {
     type: action.type, seat: action.seat,
-    text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}`,
+    text: `座位 ${action.seat} ${meldActionLabel(action)}${xiahuoText}`,
   };
   // 重舵免弃牌：响应比动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
   if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
@@ -659,6 +667,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
               concealed: sameMeld.concealed,
               fromSeat,
               claimedId: target.id,
+              ...(sameMeld.type === 'peng' ? { fromPeng: true } : {}),
             };
             consumed = sameMeld;
           } else {
@@ -722,7 +731,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         passedSeats: [],
       };
       const xiahuoText = xiahuoMelds.length ? ` · 下火 ${xiahuoMelds.length} 组` : '';
-      const meldEvent = { type: action.type, seat: action.seat, text: `座位 ${action.seat} ${MELD_ACTION_LABEL[action.type] ?? action.type}${xiahuoText}` };
+      const meldEvent = { type: action.type, seat: action.seat, text: `座位 ${action.seat} ${meldActionLabel(action)}${xiahuoText}` };
       // 重舵免弃牌：自摸比动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
       if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
         const advanced = skipToNextDraw(nextState, action.seat);

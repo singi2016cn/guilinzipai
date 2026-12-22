@@ -104,7 +104,7 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(meld.cards).toHaveLength(4);
   });
 
-  it('比区已有碰（亮）又摸到第四张：强制「开舵」，四张全亮并入原比', () => {
+  it('比区已有碰（亮）又摸到第四张：强制「开舵」（牌型名「舵」），四张全亮并入原比', () => {
     const drawn = mk('lower', 5, 4);
     const pengCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
     const peng: Meld = { type: 'peng', cards: pengCards, concealed: false, claimedId: pengCards[2].id };
@@ -124,6 +124,7 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(melds[0].concealed).toBe(false);
     expect(melds[0].cards).toHaveLength(4);
     expect(melds[0].cards.some((c) => c.id === drawn.id)).toBe(true);
+    expect(melds[0].fromPeng).toBe(true); // 碰 + 第 4 张 → 开舵
   });
 
   it('比区已有扫（盖）又摸到第四张：强制「扫穿」，四张全盖', () => {
@@ -146,7 +147,7 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(melds[0].cards).toHaveLength(4);
   });
 
-  it('响应别人弃牌：手牌三张同牌 → 只能开舵，不给碰', () => {
+  it('响应别人弃牌：手牌三张同牌 → 只能开招（四张亮），不给碰', () => {
     const target = mk('lower', 5, 9);
     const state = craft(
       [[mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), ...loose(0)], loose(1), loose(2)],
@@ -159,13 +160,37 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(acts.some((a) => a.type === 'peng')).toBe(false);
     const kai = acts.find((a) => a.type === 'kaiduo')!;
     expect(kai).toBeDefined();
+    expect(kai.fromPeng).toBe(false); // 手牌三张 + 别人打出第 4 张 → 开招
     const r = applyAction(state, kai);
     expect(r.error).toBeUndefined();
     const meld = r.state.players[0].melds[0];
     expect(meld.type).toBe('kaiduo');
     expect(meld.concealed).toBe(false);
+    expect(meld.fromPeng).toBeFalsy(); // 开招（不是舵）
     expect(meld.cards).toHaveLength(4);
     expect(meld.cards.some((c) => c.id === target.id)).toBe(true);
+  });
+
+  it('响应别人弃牌：比区已有碰再接第 4 张 → 只能开舵（四张亮），不给过 / 吃 / 碰', () => {
+    const target = mk('lower', 5, 9);
+    const pengCards = [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)];
+    const peng: Meld = { type: 'peng', cards: pengCards, concealed: false, claimedId: pengCards[2].id };
+    const state = craft(
+      [[mk('lower', 4, 1), mk('lower', 6, 1), ...loose(0)], loose(1), loose(2)],
+      {
+        phase: 'response', currentSeat: 2, lastDiscard: { seat: 2, card: target },
+        discards: [{ seat: 2, card: target }], melds: [[peng], [], []],
+      },
+    );
+    const acts = legalActions(state, 0);
+    expect(acts.map((a) => a.type)).toEqual(['kaiduo']);
+    expect(acts[0].fromPeng).toBe(true);
+    const r = applyAction(state, acts[0]);
+    expect(r.error).toBeUndefined();
+    const meld = r.state.players[0].melds[0];
+    expect(meld.type).toBe('kaiduo');
+    expect(meld.fromPeng).toBe(true); // 碰 + 第 4 张 → 开舵（舵）
+    expect(meld.cards).toHaveLength(4);
   });
 
   it('响应别人弃牌：手牌两张同牌 → 只能碰，没有开舵', () => {
@@ -230,7 +255,7 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(legalActions(state, 0).map((a) => a.type)).toEqual(['saochuan']);
   });
 
-  it('响应弃牌：手牌三张同牌 → 只能开舵，不能过也不能吃', () => {
+  it('响应弃牌：手牌三张同牌 → 只能开招，不能过也不能吃', () => {
     const target = mk('lower', 5, 9);
     const state = craft(
       [[mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), mk('lower', 4, 1), mk('lower', 6, 1), ...loose(0)], loose(1), loose(2)],

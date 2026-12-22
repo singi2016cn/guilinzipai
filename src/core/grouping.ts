@@ -22,6 +22,14 @@ export const MELD_LABELS: Partial<Record<MeldType, string>> = {
   pair: '一对',
 };
 
+// 比区 / 结算里展示一组比的名字：
+// 四张亮牌分两种来源——比区已有碰再接第 4 张叫「开舵」（牌型名「舵」），
+// 手牌三张 + 别人打出第 4 张叫「开招」；两者都记为 kaiduo，用 fromPeng 区分。
+export function meldLabel(m: Pick<Meld, 'type' | 'fromPeng'>): string {
+  if (m.type === 'kaiduo') return m.fromPeng ? '舵' : '开招';
+  return MELD_LABELS[m.type] ?? '比';
+}
+
 // 从牌池里找出油数最高的一个"比"（3 或 4 张），返回用到的牌
 function bestMeld(pool: Card[]): MeldOption | null {
   let best: MeldOption | null = null;

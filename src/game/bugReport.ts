@@ -3,7 +3,7 @@
 import type { GameState } from '../core/types';
 import { sumOil } from '../core/melds';
 import { cardLabel, sortHand } from '../core/cards';
-import { MELD_LABELS } from '../core/grouping';
+import { meldLabel } from '../core/grouping';
 import { createGame } from '../core/game';
 import { actionLine, relSeatName } from './history';
 
@@ -108,7 +108,7 @@ export function collectBugReport(
       handCount: p.hand.length,
       meldCount: p.melds.length,
       hand: sortHand(p.hand).map((c) => cardLabel(c)),
-      melds: p.melds.map((m) => `${MELD_LABELS[m.type] ?? m.type}（${m.cards.map((c) => cardLabel(c)).join('')}）`),
+      melds: p.melds.map((m) => `${meldLabel(m)}（${m.cards.map((c) => cardLabel(c)).join('')}）`),
     })),
     opening,
     currentSeatName: rel(state.currentSeat),

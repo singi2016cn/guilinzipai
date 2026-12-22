@@ -19,7 +19,7 @@ export type MeldType =
   | 'big-small-pair'  // 大小搭（不计油）
   | 'peng'            // 碰（3 张同，亮）
   | 'kan'             // 坎/扫（3 张同，盖）
-  | 'kaiduo'          // 开舵（4 张同，亮）
+  | 'kaiduo'          // 四张同牌亮出：比区已有碰 + 第 4 张叫「开舵」（牌型名「舵」），手牌三张 + 别人打出第 4 张叫「开招」
   | 'saochuan'        // 扫穿/龙（4 张同，盖）
   | 'pair';           // 一对（将，不计油；有 4 张牌型时可作比）
 
@@ -30,6 +30,7 @@ export interface Meld {
   fromSeat?: number;    // 吃/碰来源
   claimedId?: string;   // 凑成这组比的那张牌（吃/碰的弃牌或摸到的牌），界面把它放在比堆叠的第一张（视觉上压在最下面）
   xiahuo?: boolean;     // 下火：吃牌后手中同牌面的牌还能成顺子/大小搭，被迫一并亮出的比
+  fromPeng?: boolean;   // kaiduo 专用：true = 比区已有碰再接第 4 张（开舵 / 牌型名「舵」）；否则 = 手牌三张 + 别人打出第 4 张（开招）
 }
 
 export interface PlayerState {
@@ -80,6 +81,7 @@ export interface Action {
   cardId?: string;          // 针对的牌（弃牌/摸牌）
   cardIds?: string[];       // 吃/碰等用到的手牌
   meldType?: MeldType;      // 吃成哪种比
+  fromPeng?: boolean;       // kaiduo 专用：true = 开舵（碰 + 第 4 张），false = 开招（手牌三张 + 别人打出第 4 张）
 }
 
 // 翻醒命中：胡家手牌/比中与上醒或下醒同点数、且与醒牌同大小写的牌（每张 +1 子）
