@@ -382,7 +382,7 @@ function showRules(): void {
               <tr><td><b>二七十</b></td><td>同大小写的二、七、十（贰柒拾）</td><td class="num">6</td><td class="num">3</td></tr>
               <tr><td>普通顺子</td><td>同大小写三张连续，如 二三四、陆柒捌</td><td class="num">0</td><td class="num">0</td></tr>
               <tr><td>大小搭</td><td>同数字两张同大小写 + 一张另一大小写（两大一小 / 两小一大）</td><td class="num">0</td><td class="num">0</td></tr>
-              <tr><td>将（一对）</td><td>两张同牌，胡牌时必须恰好留一对</td><td class="num">0</td><td class="num">0</td></tr>
+              <tr><td>将（一对）</td><td>两张同牌；有 4 张同牌（扫穿 / 开舵）时胡牌必须恰好留一对</td><td class="num">0</td><td class="num">0</td></tr>
             </tbody>
           </table></div>
           <div class="rule-note">所有「比」的油数相加就是这手牌的<b>底牌油数</b>；大字牌油数高于小字牌，所以做大字牌更容易达到起胡线。普通顺子、大小搭本身不计油，但可以用来凑齐牌型、把手牌全部成比。</div>
@@ -399,7 +399,7 @@ function showRules(): void {
               <tr><td><b>开舵</b></td><td>比区已有碰（亮三张），又出现第四张同牌（自己摸到，或别人打出第四张接上去）——形成的四张亮牌叫「舵」；<b>强制</b>，此时不能碰</td><td>全亮</td></tr>
               <tr><td><b>开招</b></td><td>手上有三张同牌，别人打出第四张（手牌三张 + 弃牌，四张亮出）；<b>强制</b>——能开招一定开招，此时不能碰、不能吃</td><td>全亮</td></tr>
               <tr><td><b>扫穿</b></td><td>比区已有扫 / 坎（盖）后出现第四张同牌（自己摸到，或别人打出接上去），或手上有三张同牌自己摸到第四张（四张全盖）；<b>强制</b>；除扫穿本身成胡外不得另胡</td><td>全盖</td></tr>
-              <tr><td><b>胡</b></td><td>手牌全部成比（含一对将），且总油数达到起胡线</td><td>—</td></tr>
+              <tr><td><b>胡</b></td><td>手牌全部成比（有 4 张比时含恰好一对将；没有 4 张比时 7 组三张比即可），且总油数达到起胡线</td><td>—</td></tr>
             </tbody>
           </table></div>
           <ul>
@@ -417,7 +417,7 @@ function showRules(): void {
         <section class="rule-sec">
           <h2><i>6</i>怎么算胡</h2>
           <ul>
-            <li><b>全部成比</b>：手牌必须全部拆成「比」（三张或四张一组），另外<b>恰好留一对同牌作将</b>；手里不能剩散牌。</li>
+            <li><b>全部成比</b>：手牌必须全部拆成「比」（三张或四张一组），手里不能剩散牌。有 4 张同牌（扫穿 / 开舵）时，还必须<b>恰好留一对同牌作将</b>；没有 4 张同牌时，21 张牌组成 <b>7 组三张比</b>即可，可以没有将（例如 5 组比 + 二七十 + 顺子）。</li>
             <li><b>起胡线</b>：底牌油数（桌上的比 + 手牌成比的油数）必须 ≥ 起胡油数，最低 <b>10 油</b>，开局可选 10 / 15 / 20。</li>
             <li><b>有胡必胡</b>：能胡就胡；自摸是在自己摸牌后成胡，点炮是别人打出你需要的牌时成胡。</li>
             <li><b>当前油</b>：对局中显示的油数 = 已亮 / 已盖的比的油 + 手牌当前能组成的「比」的油，帮你随时判断离起胡还差多少。</li>
@@ -1082,7 +1082,7 @@ function showGraduation(mistakes: number): void {
         <h1>恭喜出师！</h1>
         <div class="grad-sub">${mistakes === 0 ? '出师考试全部一次答对，太厉害了！' : `出师考试已完成（答错 ${mistakes} 次，都弄懂啦）。`}</div>
         <div class="grad-skills">${skills.map((s) => `<span>${s}</span>`).join('')}</div>
-        <div class="rule-note" style="text-align:left">现在你已经学会跑胡子的全部基础规则。去实战里试一局吧——记住：<b>全部成比 + 一对将 + 够 10 油</b>就能胡，<b>有胡必胡</b>！</div>
+        <div class="rule-note" style="text-align:left">现在你已经学会跑胡子的全部基础规则。去实战里试一局吧——记住：<b>全部成比（有 4 张比时带一对将，没有 4 张比时 7 组比即可）+ 够 10 油</b>就能胡，<b>有胡必胡</b>！</div>
         <button class="btn-primary" id="grad-play" type="button">去实战开局</button>
         <button class="btn-primary btn-ghost" id="grad-home" type="button">返回教学首页</button>
       </div>

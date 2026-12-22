@@ -128,7 +128,7 @@ export const TUTORIAL_LESSONS: TutorialLesson[] = [
               <tr><td><b>二七十</b></td><td>${chips('二', '七', '十')} / ${chips('贰', '柒', '拾')}</td><td class="num">6</td><td class="num">3</td></tr>
               <tr><td>普通顺子</td><td>同大小写连续三张：${chips('四', '五', '六')}</td><td class="num">0</td><td class="num">0</td></tr>
               <tr><td>大小搭</td><td>同数字 2+1 混搭：${chips('八', '八', '捌')}</td><td class="num">0</td><td class="num">0</td></tr>
-              <tr><td>将（一对）</td><td>两张同牌，胡牌时正好留一对：${chips('八', '八')}</td><td class="num">0</td><td class="num">0</td></tr>
+              <tr><td>将（一对）</td><td>两张同牌；有 4 张同牌（扫穿 / 开舵）时胡牌要留一对：${chips('八', '八')}</td><td class="num">0</td><td class="num">0</td></tr>
             </tbody>
           </table></div>
           <div class="rule-note">顺子、大小搭、将本身 <b>0 油</b>，但能帮你把手牌凑整齐。大字牌油数高，所以更容易凑到起胡线。</div>`,
@@ -303,7 +303,7 @@ export const TUTORIAL_LESSONS: TutorialLesson[] = [
   {
     id: 'hu-cases',
     title: '胡牌：自摸与点炮',
-    subtitle: '全部成比 + 一对将，凑够起胡线',
+    subtitle: '全部成比 + 凑够起胡线',
     icon: '胡',
     steps: [
       {
@@ -316,7 +316,7 @@ export const TUTORIAL_LESSONS: TutorialLesson[] = [
         successBody: `
           <p>恭喜！你摸到了成胡的那一张，这叫<b>自摸</b>。</p>
           <ul>
-            <li><b>胡牌条件</b>：手牌全部成「比」+ 恰好一对「将」，总油数 ≥ 起胡线（10 油）。</li>
+            <li><b>胡牌条件</b>：手牌全部成「比」，总油数 ≥ 起胡线（10 油）。有 4 张同牌（扫穿 / 开舵）时还要恰好一对「将」；没有 4 张同牌时，21 张组成 7 组三张比即可（可以没有将）。</li>
             <li>这手牌：大字坎 6 油 + 小一二三 3 油 + 小坎 3 油 = <b>12 油</b> → 折 <b>1 子</b>。</li>
             <li><b>自摸</b>：其余每家各付（总子数 + 1）；这里每家付 <b>2 子</b>（翻醒还会再加子，下一课学）。</li>
             <li>摸到能扫的牌时，<b>能胡就胡</b>；不能胡时能扫一定扫，不能打牌。</li>

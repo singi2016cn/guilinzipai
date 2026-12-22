@@ -7,11 +7,15 @@ function toMeld(opt: MeldOption): Meld {
   return { type: opt.type, cards: opt.cards, concealed: opt.concealed };
 }
 
-// 深度优先：把牌全部拆成"比"（3 张的比或 4 张的比），外加恰好一对同牌作将（将可在任意位置）。
+// 深度优先：把牌全部拆成"比"（3 张的比或 4 张的比），外加至多一对同牌作将（将可在任意位置）。
 // 返回油数最高的拆法（供胡牌判定与结算展示共用）；拆不出来返回 null。
 // 同牌 ≥3 张的一组不可拆开（D-030）：只能整组成比（三张→坎，四张→扫穿），
 // 不能拆成「一对 + 一张散牌」，也不能拆出其中一张去凑别的比。
-function decompose(cards: Card[]): Meld[] | null {
+// 胡牌结构（D-066，修复 issue #11）：
+//   - 有 4 张同牌（扫穿 / 开舵）的牌型：必须恰好一对将（眼睛）；
+//   - 没有 4 张同牌的牌型：21 张组成 7 组三张比，可以没有将（二七十等 7 组全成比即胡）。
+// 因此「无将」拆法只允许在整手（含比区）都没有 4 张比时成立。
+function decompose(cards: Card[], tableHasFour = false): Meld[] | null {
   const memo = new Map<string, Meld[] | null>();
 
   // 不可拆的同牌组（按牌面分组）
@@ -32,19 +36,21 @@ function decompose(cards: Card[]): Meld[] | null {
     return false;
   };
 
-  const solve = (pool: Card[], pairAllowed: boolean): Meld[] | null => {
-    // 胡牌必须恰好一对将（D-034）：牌池清空时，只有已经用过将（pairAllowed 已置 false）
-    // 才算合法拆法；若全程没用将（全是比）则返回 null —— 否则「6 张牌两组坎」也会被误判成胡。
-    if (pool.length === 0) return pairAllowed ? null : [];
+  const solve = (pool: Card[], pairUsed: boolean, fourUsed: boolean): Meld[] | null => {
+    if (pool.length === 0) {
+      // 无将拆法只在整手没有 4 张比时合法；有将拆法合法（21 张时若用将必然已含 4 张比）
+      if (!pairUsed && (fourUsed || tableHasFour)) return null;
+      return [];
+    }
     // pool 始终保持按 id 升序（过滤时不变），key 无需再排序，降低每次递归的开销
-    const key = `${pairAllowed ? 1 : 0}|${pool.map((c) => c.id).join(',')}`;
+    const key = `${pairUsed ? 1 : 0}${fourUsed ? 1 : 0}|${pool.map((c) => c.id).join(',')}`;
     const cached = memo.get(key);
     if (cached !== undefined) return cached;
 
     let best: Meld[] | null = null;
     let bestOil = -1;
-    const consider = (meld: Meld, rest: Card[], nextPairAllowed: boolean) => {
-      const sub = solve(rest, nextPairAllowed);
+    const consider = (meld: Meld, rest: Card[], nextPairUsed: boolean, nextFourUsed: boolean) => {
+      const sub = solve(rest, nextPairUsed, nextFourUsed);
       if (!sub) return;
       const combo = [meld, ...sub];
       const oil = sumOil(combo);
@@ -55,7 +61,7 @@ function decompose(cards: Card[]): Meld[] | null {
     };
 
     // 将：任意两张同牌（不要求排在末尾），每手牌只允许一对
-    if (pairAllowed) {
+    if (!pairUsed) {
       const seenPair = new Set<string>();
       for (let i = 0; i < pool.length; i++) {
         for (let j = i + 1; j < pool.length; j++) {
@@ -66,7 +72,7 @@ function decompose(cards: Card[]): Meld[] | null {
           if (seenPair.has(pairKey)) continue;
           seenPair.add(pairKey);
           const rest = pool.filter((_, k) => k !== i && k !== j);
-          consider({ type: 'pair', cards: [pool[i], pool[j]], concealed: false }, rest, false);
+          consider({ type: 'pair', cards: [pool[i], pool[j]], concealed: false }, rest, true, fourUsed);
           break; // 同牌面的两张等价，只需取第一对
         }
       }
@@ -105,7 +111,8 @@ function decompose(cards: Card[]): Meld[] | null {
         seen.add(ckey);
         const usedIds = new Set(opt.cards.map((c) => c.id));
         const rest = pool.filter((c) => !usedIds.has(c.id));
-        consider(toMeld(opt), rest, pairAllowed);
+        const isFour = opt.cards.length >= 4;
+        consider(toMeld(opt), rest, pairUsed, fourUsed || isFour);
       }
     }
 
@@ -114,7 +121,7 @@ function decompose(cards: Card[]): Meld[] | null {
   };
 
   const ordered = cards.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return solve(ordered, true);
+  return solve(ordered, false, false);
 }
 
 export interface WinCheckResult {
@@ -125,7 +132,8 @@ export interface WinCheckResult {
 
 // 胡牌判定：手牌必须全部成"比"，加上副露油数达到门槛
 export function checkWin(player: PlayerState, config: GameConfig): WinCheckResult {
-  const melds = decompose(player.hand);
+  const tableHasFour = player.melds.some((m) => m.cards.length >= 4);
+  const melds = decompose(player.hand, tableHasFour);
   const meldOil = sumOil(player.melds); // 已亮/已盖比的油数始终计入
   if (!melds) return { canWin: false, melds: [], oil: meldOil };
   const all = [...player.melds, ...melds];
@@ -145,7 +153,8 @@ export function checkClaimWin(player: PlayerState, claimMeld: Meld, config: Game
   // 吃碰后比固定，需重新校验剩余手牌能全部分解
   const used = new Set(claimMeld.cards.map((c) => c.id));
   const rest = player.hand.filter((c) => !used.has(c.id));
-  const restMelds = decompose(rest);
+  const tableHasFour = [...player.melds, claimMeld].some((m) => m.cards.length >= 4);
+  const restMelds = decompose(rest, tableHasFour);
   if (!restMelds) return { canWin: false, melds: [], oil: 0 };
   const all = [...player.melds, claimMeld, ...restMelds];
   const oil = sumOil(all);

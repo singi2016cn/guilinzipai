@@ -104,7 +104,7 @@ describe('胡牌判定', () => {
   const cfg = { ...DEFAULT_CONFIG, oilThreshold: 10 };
 
   it('T-05 手牌全成比且油数达标才能胡', () => {
-    // 每个用例都带一对将（小一×2），构成合法胡牌结构（比 + 恰好一对将，D-034）
+    // 每个用例都带一对将（小一×2），构成合法胡牌结构（比 + 一对将）
     // 小字坎(3)+小字坎(3)+将(0)=6 胡 < 10，不胡
     const low = mkCards([
       ['lower', 5], ['lower', 5], ['lower', 5],
@@ -140,22 +140,37 @@ describe('胡牌判定', () => {
     expect(checkWin({ seat: 0, hand, melds: [], online: true, isHost: true, isDealer: true }, cfg).canWin).toBe(false);
   });
 
-  it('T-05c 无将不可胡：全部比、没有一对将时油数再高也不胡（D-034）', () => {
-    // 6 张 = 两组坎、无将：旧实现会误判成胡（油数 12 达标），修复后必须不胡
-    const noPair = mkCards([
-      ['upper', 5], ['upper', 5], ['upper', 5],
-      ['upper', 8], ['upper', 8], ['upper', 8],
+  it('T-05c 无 4 张比时 7 组三张比可无将胡；有 4 张比时必须有将（D-066，issue #11）', () => {
+    // issue #11：坎五五五 + 碰四四四 + 贰柒拾 + 碰玖玖玖 + 碰九九九 + 手牌 二 十 七 肆 伍 陆
+    // = 7 组三张比（二七十 + 肆伍陆），无 4 张比、无将，油 17 达标 → 可胡
+    const melds = [
+      { type: 'kan' as const, cards: mkCards([['lower', 5], ['lower', 5], ['lower', 5]]), concealed: true },
+      { type: 'peng' as const, cards: mkCards([['lower', 4], ['lower', 4], ['lower', 4]]), concealed: false },
+      { type: 'two-seven-ten' as const, cards: mkCards([['upper', 2], ['upper', 7], ['upper', 10]]), concealed: false },
+      { type: 'peng' as const, cards: mkCards([['upper', 9], ['upper', 9], ['upper', 9]]), concealed: false },
+      { type: 'peng' as const, cards: mkCards([['lower', 9], ['lower', 9], ['lower', 9]]), concealed: false },
+    ];
+    const hand = mkCards([['lower', 2], ['lower', 10], ['upper', 4], ['upper', 5], ['upper', 6], ['lower', 7]]);
+    const p = { seat: 0, hand, melds, online: true, isHost: true, isDealer: true };
+    const r = checkWin(p, cfg);
+    expect(r.canWin).toBe(true);
+    expect(r.oil).toBe(17);
+
+    // 有 4 张比（大写五扫穿）却没有将 → 不胡（即使油数达标）
+    const fourNoPair = mkCards([
+      ['upper', 5], ['upper', 5], ['upper', 5], ['upper', 5],
+      ['lower', 1], ['lower', 2], ['lower', 3],
+      ['lower', 4], ['lower', 5], ['lower', 6],
     ]);
-    const p = { seat: 0, hand: noPair, melds: [], online: true, isHost: true, isDealer: true };
-    const r = checkWin(p, { ...cfg, oilThreshold: 10 });
-    expect(r.canWin).toBe(false);
-    // 同组牌补上一对将（小一×2）后可胡，油数不变
-    const withPair = mkCards([
-      ['upper', 5], ['upper', 5], ['upper', 5],
-      ['upper', 8], ['upper', 8], ['upper', 8],
-      ['lower', 1], ['lower', 1],
+    expect(checkWin({ ...p, hand: fourNoPair, melds: [] }, cfg).canWin).toBe(false);
+    // 同手牌补一对将后可胡
+    const fourWithPair = mkCards([
+      ['upper', 5], ['upper', 5], ['upper', 5], ['upper', 5],
+      ['lower', 1], ['lower', 2], ['lower', 3],
+      ['lower', 4], ['lower', 5], ['lower', 6],
+      ['lower', 9], ['lower', 9],
     ]);
-    expect(checkWin({ ...p, hand: withPair }, cfg).canWin).toBe(true);
+    expect(checkWin({ ...p, hand: fourWithPair, melds: [] }, cfg).canWin).toBe(true);
   });
 });
 

@@ -325,8 +325,8 @@ export function legalActions(state: GameState, seat: number): Action[] {
 
   if (state.phase === 'discard') {
     if (state.currentSeat !== seat) return [];
-    // 手牌全部成比（手里一张牌都没有了）：全比没有「将」，按 D-034 不构成胡牌，
-    // 因此改为摸一张继续（避免无牌可打）；若将来规则允许「全比胡」可在此恢复 checkWin 判定。
+    // 手牌全部成比（手里一张牌都没有了）：无 4 张比时 7 组三张比全成比即可胡（D-066）；
+    // 若仍有 4 张比缺将则不构成胡牌，改为摸一张继续（避免无牌可打）。
     if (player.hand.length === 0) {
       if (checkWin(player, state.config).canWin) return [{ type: 'hu', seat, cardId: '' }];
       return [{ type: 'draw', seat }];

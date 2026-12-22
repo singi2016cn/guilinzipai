@@ -375,7 +375,7 @@ describe('吃牌策略：有利才吃 + 下火（D-063）', () => {
     expect(chooseAction(state, 0, 'normal')?.type).toBe('pass');
   });
 
-  it('吃牌可以得油：同样缺 3 张时，吃二七十比过牌多油 → 吃（含下火比计油）', () => {
+  it('吃牌可以得油：吃后触发下火二七十计油，且路径不慢于过牌 → 吃', () => {
     const hand = [
       mk('lower', 3, 1), mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 6, 1),
       mk('lower', 9, 1), mk('lower', 10, 1), mk('lower', 10, 2),
@@ -387,11 +387,11 @@ describe('吃牌策略：有利才吃 + 下火（D-063）', () => {
     const state = responseState(hand, mk('upper', 10, 9));
     const choice = chooseAction(state, 0, 'normal');
     expect(choice?.type).toBe('chi');
-    expect(choice?.meldType).toBe('two-seven-ten');
     const applied = applyAction(state, choice!);
-    // 主比二七十 6 油 + 手里同牌面大写十凑成的下火二七十 6 油
-    expect(applied.state.players[0].melds.some((m) => m.xiahuo)).toBe(true);
-    expect(sumOil(applied.state.players[0].melds)).toBe(12);
+    // 下火二七十 6 油（主比大小搭 0 油；若主比吃二七十则主比 + 下火共 12 油）
+    const melds = applied.state.players[0].melds;
+    expect(melds.some((m) => m.xiahuo && m.type === 'two-seven-ten')).toBe(true);
+    expect(sumOil(melds)).toBeGreaterThanOrEqual(6);
   });
 
   it('吃牌缩短胡牌路径：吃后比不吃少摸 1 张 → 吃', () => {

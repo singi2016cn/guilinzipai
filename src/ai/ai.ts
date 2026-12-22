@@ -128,7 +128,9 @@ export interface HandEval {
 // 评估一手牌离「油数达标的胡牌」还差多少次摸牌：
 // - offset = 1：回合间手牌（还要再摸一张才能胡），目标手牌张数 = 当前 + 1
 // - offset = 0：出牌阶段手牌（本手还要打一张），目标手牌张数 = 当前
-// 最终手牌必须拆成「若干比（3 张或 4 张）+ 恰好一对将」；同牌 ≥3 张整组锁定，只能成坎 / 扫穿。
+// 胡牌结构（D-066）：有 4 张同牌（扫穿 / 开舵）时拆成「若干比 + 恰好一对将」；
+// 没有 4 张同牌时可以是「若干三张比 + 一对将」，也可以是「全是三张比、无将（7 组比）」。
+// 同牌 ≥3 张整组锁定，只能成坎 / 扫穿。
 // 搜索把每张牌分配为：完整比 / 缺 1 张的搭子 / 缺 2 张的单张 / 将 / 弃牌，
 // 在满足张数结构与油数门槛的所有方案里取「保留牌最多」（= 换牌最少）的方案。
 export function analyzeHand(
@@ -139,14 +141,17 @@ export function analyzeHand(
   offset: 0 | 1,
 ): HandEval {
   const tableOil = sumOil(melds);
+  const tableHasFour = melds.some((m) => m.cards.length >= 4);
   const counts = new Array(20).fill(0);
   for (const c of hand) counts[faceOf(c)]++;
 
   // 同牌 ≥3 张锁定成完整比（三张→坎，四张→扫穿），不参与拆分
   let lockedOil = 0;
+  let lockedHasFour = false;
   for (let f = 0; f < 20; f++) {
     if (counts[f] >= 4) {
       lockedOil += oil4(f);
+      lockedHasFour = true;
       counts[f] -= 4;
     } else if (counts[f] === 3) {
       lockedOil += oil3(f);
@@ -160,11 +165,16 @@ export function analyzeHand(
   // 还缺的牌：4 张减去已见张数（已见含自己手牌，所以这里就是还能摸到的张数）
   const unseen = visible.map((v) => Math.max(0, 4 - v));
 
-  // 张数结构约束：3*m3 + 4*m4 + 2 = T（最后一对将）
-  const combos: { m3: number; m4: number }[] = [];
+  // 张数结构约束：
+  // - 带将：3*m3 + 4*m4 + 2 = T；
+  // - 无将：3*m3 = T（仅当整手没有 4 张比时允许，对应 7 组三张比全成比胡牌）。
+  const combos: { m3: number; m4: number; pair: boolean }[] = [];
   for (let m4 = 0; 4 * m4 + 2 <= T; m4++) {
     const rem = T - 2 - 4 * m4;
-    if (rem % 3 === 0) combos.push({ m3: rem / 3, m4 });
+    if (rem % 3 === 0) combos.push({ m3: rem / 3, m4, pair: true });
+  }
+  if (!tableHasFour && !lockedHasFour && T % 3 === 0) {
+    combos.push({ m3: T / 3, m4: 0, pair: false });
   }
   if (combos.length === 0) {
     return { missing: 99, oil: tableOil + lockedOil, outs: 0, feasible: false, discardFaces: [] };
@@ -346,8 +356,8 @@ export function analyzeHand(
 
   const init = counts.slice();
   const bestByKept = new Array(P + 1).fill(-1);
-  for (const { m3, m4 } of combos) {
-    const sub = solve(init, m3, m4, 1);
+  for (const { m3, m4, pair } of combos) {
+    const sub = solve(init, m3, m4, pair ? 1 : 0);
     for (let k = 0; k <= P; k++) {
       if (sub[k] > bestByKept[k]) bestByKept[k] = sub[k];
     }
@@ -381,13 +391,13 @@ export function analyzeHand(
   // 回溯出具体弃牌牌面：找一条达到 bestKept / bestScore 的分配路径
   let chosen = combos[0];
   for (const c of combos) {
-    const sub = solve(init, c.m3, c.m4, 1);
+    const sub = solve(init, c.m3, c.m4, c.pair ? 1 : 0);
     if (sub[bestKept] === bestScore) { chosen = c; break; }
   }
   const cur = counts.slice();
   let r3 = chosen.m3;
   let r4 = chosen.m4;
-  let pairAvail = 1;
+  let pairAvail = chosen.pair ? 1 : 0;
   let keptLeft = bestKept;
   let oilLeft = Math.floor(bestScore / OUT_BASE);
   let outsLeft = bestScore % OUT_BASE;

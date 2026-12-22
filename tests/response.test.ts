@@ -70,6 +70,26 @@ function localWith(state: GameState): LocalGame {
 }
 
 describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
+  it('issue #11：无 4 张比、无将的 7 组三张比可胡上家弃牌（二七十）', () => {
+    const target = mk('lower', 7, 9);
+    const melds: Meld[] = [
+      { type: 'kan', cards: [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3)], concealed: true },
+      { type: 'peng', cards: [mk('lower', 4, 1), mk('lower', 4, 2), mk('lower', 4, 3)], concealed: false },
+      { type: 'two-seven-ten', cards: [mk('upper', 2, 1), mk('upper', 7, 1), mk('upper', 10, 1)], concealed: false },
+      { type: 'peng', cards: [mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 9, 3)], concealed: false },
+      { type: 'peng', cards: [mk('lower', 9, 1), mk('lower', 9, 2), mk('lower', 9, 3)], concealed: false },
+    ];
+    const hand = [
+      mk('lower', 2, 1), mk('lower', 10, 1),
+      mk('upper', 4, 1), mk('upper', 5, 1), mk('upper', 6, 1),
+    ];
+    const state = craft([hand, loose(1), loose(2)], {
+      phase: 'response', currentSeat: 2, lastDiscard: { seat: 2, card: target },
+      melds: [melds, [], []],
+    });
+    expect(legalActions(state, 0).map((a) => a.type)).toEqual(['hu']);
+  });
+
   it('没有任何人能响应时，出牌直接由下家摸牌，弃牌留在出牌区', () => {
     const disc = mk('lower', 9, 4);
     const state = craft([[disc, ...loose(0)], loose(1), loose(2)], {
