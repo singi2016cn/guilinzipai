@@ -24,7 +24,8 @@ import {
 
 const app = document.getElementById('app')!;
 
-// 右下角版本标记（构建时注入：package.json 版本 + git 短哈希，悬停显示构建日期）
+// 右下角版本标记（构建时注入：v<major>.<minor>.<提交数> · git 短哈希，悬停显示构建日期；
+// 每完成一个功能提交一次，补丁版本自动 +1）
 const versionBadge = document.createElement('div');
 versionBadge.className = 'app-version';
 versionBadge.id = 'app-version';

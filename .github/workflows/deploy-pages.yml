@@ -21,6 +21,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 取完整提交历史：版本号的 patch 段 = git 提交数（vite.config.ts 自动计算）
+          fetch-depth: 0
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
