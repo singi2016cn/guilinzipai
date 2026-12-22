@@ -133,6 +133,90 @@ describe('完整对局模拟', () => {
     expect(payouts[0].amount).toBe(sr.settleDuo * 2);
     expect(payouts[0].amount).toBeLessThan(sr.totalOil * 2); // 不再直接按胡数赔付
   });
+
+  it('自己摸到的牌直接打出，别人胡它不算放炮，按自摸结算（D-069）', () => {
+    const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
+      id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
+      color: [2, 7, 10].includes(r) ? 'red' : 'black',
+    } as Card);
+    const hand = [
+      mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
+      mk('upper', 8, 1), mk('upper', 8, 2),
+      mk('lower', 1, 1), mk('lower', 1, 2),
+    ];
+    const drawn = mk('upper', 8, 3);
+    let state = createGame({ seed: 5, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' });
+    state = {
+      ...state,
+      phase: 'discard',
+      currentSeat: 1,
+      lastDraw: { seat: 1, card: drawn },
+      lastDiscard: undefined,
+      players: state.players.map((p) => {
+        if (p.seat === 0) return { ...p, hand };
+        if (p.seat === 1) return { ...p, hand: [drawn, mk('lower', 3, 1)] };
+        return { ...p, hand: [mk('lower', 9, 1)] };
+      }),
+    };
+    const discard = legalActions(state, 1).find((a) => a.type === 'discard' && a.cardId === drawn.id);
+    expect(discard).toBeDefined();
+    const afterDiscard = applyAction(state, discard!);
+    expect(afterDiscard.error).toBeUndefined();
+    expect(afterDiscard.state.lastDiscard?.fromDraw).toBe(true);
+    const hu = legalActions(afterDiscard.state, 0).find((a) => a.type === 'hu');
+    expect(hu).toBeDefined();
+    const r = applyAction(afterDiscard.state, hu!);
+    expect(r.error).toBeUndefined();
+    const sr = r.state.settleResult!;
+    expect(sr.winType).toBe('self-draw');
+    expect(sr.fromSeat).toBeUndefined();
+    expect(sr.selfDrawDuo).toBe(1);
+    expect(sr.payouts.length).toBe(2);
+    expect(sr.payouts.map((p) => p.from).sort()).toEqual([1, 2]);
+    for (const p of sr.payouts) expect(p.amount).toBe(sr.settleDuo);
+    expect(sr.winningCard?.id).toBe(drawn.id);
+    expect(r.events[0].text).toContain('自摸');
+  });
+
+  it('从手牌打出的弃牌仍算点炮（D-069 回归）', () => {
+    const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
+      id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
+      color: [2, 7, 10].includes(r) ? 'red' : 'black',
+    } as Card);
+    const hand = [
+      mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
+      mk('upper', 8, 1), mk('upper', 8, 2),
+      mk('lower', 1, 1), mk('lower', 1, 2),
+    ];
+    const paoCard = mk('upper', 8, 3);
+    const drawn = mk('lower', 3, 2);
+    let state = createGame({ seed: 5, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' });
+    state = {
+      ...state,
+      phase: 'discard',
+      currentSeat: 1,
+      lastDraw: { seat: 1, card: drawn },
+      lastDiscard: undefined,
+      players: state.players.map((p) => {
+        if (p.seat === 0) return { ...p, hand };
+        if (p.seat === 1) return { ...p, hand: [paoCard, drawn] };
+        return { ...p, hand: [mk('lower', 9, 1)] };
+      }),
+    };
+    const discard = legalActions(state, 1).find((a) => a.type === 'discard' && a.cardId === paoCard.id);
+    expect(discard).toBeDefined();
+    const afterDiscard = applyAction(state, discard!);
+    expect(afterDiscard.error).toBeUndefined();
+    expect(afterDiscard.state.lastDiscard?.fromDraw).toBe(false);
+    const hu = legalActions(afterDiscard.state, 0).find((a) => a.type === 'hu');
+    expect(hu).toBeDefined();
+    const r = applyAction(afterDiscard.state, hu!);
+    const sr = r.state.settleResult!;
+    expect(sr.winType).toBe('discard');
+    expect(sr.fromSeat).toBe(1);
+    expect(sr.payouts.length).toBe(1);
+    expect(sr.payouts[0]).toMatchObject({ from: 1, amount: sr.settleDuo * 2 });
+  });
 });
 
 describe('AI 出牌决策', () => {

@@ -164,7 +164,9 @@ export interface GameState {
   dealerDraw?: DealerDraw;  // 本局定庄抽牌结果
   wall: Card[];             // 牌墙（未摸的牌）
   discards: { seat: number; card: Card }[];
-  lastDiscard?: { seat: number; card: Card };
+  // fromDraw=true 表示这张牌是出牌者刚从牌墙摸到并直接打出的（明示摸牌）：
+  // 别人胡这张牌按自摸结算，不算放炮（D-069）
+  lastDiscard?: { seat: number; card: Card; fromDraw?: boolean };
   lastDraw?: { seat: number; card: Card };
   currentSeat: number;      // 当前行动座位
   pendingResponses: Action[];

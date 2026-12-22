@@ -506,16 +506,20 @@ function skipToNextDraw(state: GameState, seat: number): ApplyResult {
 
 function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'discard'): ApplyResult {
   const player = state.players[winner];
-  // 点炮胡：把点炮牌并入胡家手牌后再判定与计分；自摸时手牌已含摸到的牌
+  // 响应阶段胡牌（点炮 / 胡别人刚摸出并打出的牌）：胡牌张不在胡家手里，需并入手牌后再判定与计分；
+  // 自己摸牌后成胡时手牌已含摸到的牌
   const discardCard = state.lastDiscard?.card;
-  const checkPlayer = winType === 'discard' && discardCard
+  const responseWin = state.phase === 'response' && !!discardCard;
+  const checkPlayer = responseWin && discardCard
     ? { ...player, hand: [...player.hand, discardCard] }
     : player;
   const check = checkWin(checkPlayer, state.config);
   // 翻醒：从牌墙剩余牌中翻一张（不改变手牌）；
   // 若牌墙已空（最后一张牌被摸走即自摸胡，无牌可翻），醒牌就是最后一张摸出来的牌
   const wall = state.wall.slice();
-  const lastDrawn = winType === 'self-draw' ? state.lastDraw?.card : undefined;
+  const drawnCard = state.lastDraw?.card
+    ?? (state.lastDiscard?.fromDraw ? state.lastDiscard.card : undefined);
+  const lastDrawn = winType === 'self-draw' ? drawnCard : undefined;
   const wakeCard = wall.shift() ?? lastDrawn;
   const wake = wakeCard
     ? applyWake(checkPlayer, wakeCard, wall, state.config)
@@ -544,7 +548,7 @@ function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'dis
 
   // 胡牌展示：桌上已有比原样保留，手牌拆解出的比（含一对将）逐组列出
   const tableMelds = player.melds.map((m) => ({ ...m, cards: m.cards.slice() }));
-  const winningCard = winType === 'discard' ? discardCard : state.lastDraw?.card;
+  const winningCard = winType === 'discard' ? discardCard : drawnCard;
   const winInfo: WinInfo = {
     winner, winType, fromSeat, baseOil: check.oil,
     wakeOil: wake.wakeOil, totalOil, totalDuo,
@@ -590,6 +594,8 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
   switch (action.type) {
     case 'discard': {
       const card = state.players[action.seat].hand.find((c) => c.id === action.cardId)!;
+      // 这张弃牌是否就是出牌者刚从牌墙摸到的牌：是则别人胡它不算放炮，按自摸结算（D-069）
+      const fromDraw = state.lastDraw?.seat === action.seat && state.lastDraw.card.id === card.id;
       const discardEvent = { type: 'discard', seat: action.seat, text: '出牌' };
       const afterDiscard: GameState = {
         ...next,
@@ -597,7 +603,7 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
           p.seat === action.seat ? { ...p, hand: removeCards(p.hand, [card.id]) } : p,
         ),
         discards: [...next.discards, { seat: action.seat, card }],
-        lastDiscard: { seat: action.seat, card },
+        lastDiscard: { seat: action.seat, card, fromDraw },
         lastDraw: undefined,
         phase: 'response',
         passedSeats: [],
@@ -623,7 +629,9 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         }
         return settleWin(next, action.seat, 'self-draw');
       }
-      return settleWin(next, action.seat, 'discard');
+      // 胡别人刚摸出并直接打出的牌（明示摸牌）：不算放炮，按自摸结算；胡手牌弃牌才算点炮
+      const fromDraw = state.lastDiscard?.fromDraw === true;
+      return settleWin(next, action.seat, fromDraw ? 'self-draw' : 'discard');
     }
     case 'peng':
     case 'kan':
