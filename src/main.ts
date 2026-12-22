@@ -24,6 +24,14 @@ import {
 
 const app = document.getElementById('app')!;
 
+// 右下角版本标记（构建时注入：package.json 版本 + git 短哈希，悬停显示构建日期）
+const versionBadge = document.createElement('div');
+versionBadge.className = 'app-version';
+versionBadge.id = 'app-version';
+versionBadge.textContent = `v${__APP_VERSION__}`;
+versionBadge.title = `构建于 ${__APP_BUILD_DATE__}`;
+document.body.appendChild(versionBadge);
+
 // 开源反馈入口：直接跳到 GitHub 新建 issue（预选模板），游戏内各页面共用
 const REPO_URL = 'https://github.com/singi2016cn/guilinzipai';
 const ISSUE_CHOOSE_URL = `${REPO_URL}/issues/new/choose`;
