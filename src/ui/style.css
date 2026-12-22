@@ -611,6 +611,23 @@ body {
 }
 .actions button { position: relative; }
 .actions button.hu.rec { background: #e53935; color: #fff; }
+/* 点牌选中交互（D-056）：未选中时「出牌」置灰；选中手牌可用的动作按钮加脉冲描边 */
+.actions button:disabled { opacity: .38; cursor: not-allowed; }
+.actions button.play-btn.ready {
+  box-shadow: 0 0 0 2px #fff, 0 0 16px rgba(255,215,106,.95);
+  outline: 2px solid #ffd76a; outline-offset: 2px;
+}
+.actions button.hint {
+  box-shadow: 0 0 0 2px #fff, 0 0 16px rgba(255,215,106,.95);
+  outline: 2px solid #ffd76a; outline-offset: 2px;
+  animation: hintPulse .9s ease-in-out infinite;
+}
+@keyframes hintPulse {
+  50% { box-shadow: 0 0 0 3px #fff, 0 0 22px rgba(255,215,106,1); }
+}
+/* 辅助关闭时手牌按牌面排序平铺（不按比分组，D-056） */
+.my-hand.plain { gap: 6px; }
+.my-hand.plain .hand-group.loose { gap: 3px; }
 
 .toast {
   position: absolute; top: 42%; left: 50%; transform: translate(-50%,-50%);
