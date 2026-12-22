@@ -165,12 +165,19 @@ function drawOne(state: GameState): ApplyResult {
   };
 }
 
-// 重舵（D-037）：比区有「整组同牌面」的四张比（开舵 kaiduo / 扫穿 saochuan）≥2 组。
+// 四张同牌组数：比区里已亮 / 已盖的四张比（开舵 / 扫穿）+ 手上锁住的四张同牌组
+// （D-031：起手四张同牌留在手上整组锁定，胡牌时整组算一个扫穿，所以同样是一组四张）
+function fourKindGroupCount(player: PlayerState): number {
+  const onTable = player.melds.filter((m) => m.cards.length === 4
+    && m.cards.every((c) => sameCard(c, m.cards[0]))).length;
+  const inHand = [...lockedSameGroups(player.hand).values()].filter((g) => g.length === 4).length;
+  return onTable + inHand;
+}
+
+// 重舵（D-037）：四张同牌组 ≥2 组（比区的开舵 / 扫穿，加手上锁住的四张同牌组）。
 // 桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——重舵者动作后免弃牌，下一家直接摸牌。
-function isChongduo(melds: Meld[]): boolean {
-  const fourKinds = melds.filter((m) => m.cards.length === 4
-    && m.cards.every((c) => sameCard(c, m.cards[0])));
-  return fourKinds.length >= 2;
+function isChongduo(player: PlayerState): boolean {
+  return fourKindGroupCount(player) >= 2;
 }
 
 // 听牌：手牌（含比区油数）再加某一张牌即可胡。用于起手自带重舵者的免弃牌判定。
@@ -193,7 +200,7 @@ function isTenpai(state: GameState, seat: number): boolean {
 //  - 起手自带重舵（chongduoFromStart）：照常打牌，仅当听牌时才免打。
 function shouldSkipDiscardAfterMeld(state: GameState, seat: number): boolean {
   const player = state.players[seat];
-  if (!isChongduo(player.melds)) return false;
+  if (!isChongduo(player)) return false;
   if (state.chongduoFromStart?.includes(seat)) return isTenpai(state, seat);
   return true;
 }

@@ -154,4 +154,48 @@ describe('重舵免弃牌（D-037）', () => {
     expect(r.state.currentSeat).toBe(1);
     expect(r.events.some((e) => e.type === 'chongduo')).toBe(true);
   });
+
+  // issue #9：比区已有一组四张（扫穿），手上还锁着一组四张同牌 —— 也是两组四张，应重舵免打
+  it('比区一组四张 + 手上锁住的四张同牌 → 重舵免打（issue #9）', () => {
+    const target = mk('lower', 6, 3);
+    const saochuan: Meld = {
+      type: 'saochuan', concealed: true,
+      cards: [mk('lower', 1, 1), mk('lower', 1, 2), mk('lower', 1, 3), mk('lower', 1, 4)],
+    };
+    // 手上：小六两张（够碰）+ 四张小七（锁住的四张组）+ 散牌
+    const hand0 = [
+      mk('lower', 6, 1), mk('lower', 6, 2),
+      mk('lower', 7, 1), mk('lower', 7, 2), mk('lower', 7, 3), mk('lower', 7, 4),
+      mk('lower', 8, 1), mk('upper', 2, 1),
+    ];
+    const state = responseState(hand0, [saochuan], target);
+    const peng = legalActions(state, 0).find((a) => a.type === 'peng');
+    expect(peng).toBeDefined();
+    const r = applyAction(state, peng!);
+    // 碰完直接免打：下家摸牌，seat0 没有自己的比区四张新增
+    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.phase).toBe('discard');
+    expect(r.state.lastDraw?.seat).toBe(1);
+    expect(r.events.some((e) => e.type === 'chongduo')).toBe(true);
+  });
+
+  it('只有手上锁住的四张同牌、比区没有四张比 → 不算重舵，照常打牌', () => {
+    const target = mk('lower', 6, 3);
+    const kan: Meld = {
+      type: 'kan', concealed: true,
+      cards: [mk('upper', 8, 1), mk('upper', 8, 2), mk('upper', 8, 3)],
+    };
+    const hand0 = [
+      mk('lower', 6, 1), mk('lower', 6, 2),
+      mk('lower', 7, 1), mk('lower', 7, 2), mk('lower', 7, 3), mk('lower', 7, 4),
+      mk('lower', 9, 1), mk('upper', 2, 1),
+    ];
+    const state = responseState(hand0, [kan], target);
+    const peng = legalActions(state, 0).find((a) => a.type === 'peng');
+    expect(peng).toBeDefined();
+    const r = applyAction(state, peng!);
+    expect(r.state.currentSeat).toBe(0);
+    expect(r.state.phase).toBe('discard');
+    expect(r.events.some((e) => e.type === 'chongduo')).toBe(false);
+  });
 });
