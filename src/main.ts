@@ -48,6 +48,8 @@ const cfg: GameConfig = {
 let game: LocalGame | null = null;
 let selectedCardId: string | null = null;
 let pendingReveal = false;   // 开局定庄结果尚未确认（暂停推进 AI，等待玩家点"开始出牌"）
+// 自摸吃是可选的（issue #10）：玩家点「过」不吃时记下当前局面标识，同一局面内不再显示吃按钮
+let declinedSelfChiFor: string | null = null;
 
 // 辅助开关（D-036 / D-056）：默认关闭，全部操作由玩家自己点；
 // 开启后显示 AI 推荐（荐标）并按「比」自动整理手牌；持久化到 localStorage，可在牌桌 HUD 一键切换
@@ -382,7 +384,7 @@ function showRules(): void {
             <li><b>过牌只代表自己不要</b>：你点了「过」，其他家仍然可以继续碰 / 吃 / 胡，等所有能响应的家都表过态才结束。</li>
             <li><b>盖牌与明牌</b>：扫 / 扫穿是盖牌——放到比区时<b>牌面不展示给其他玩家</b>（别人的扫你只看到盖着的牌背；你自己的能看到牌面，并标「盖」）；吃、碰、开舵、开招、下火都直接亮出牌面，自己摸到能扫的牌时那张牌也会标「盖」。</li>
             <li><b>一炮只响一家</b>：同一张弃牌只判一家胡；能胡时按出牌顺序由最近的可胡者先胡，其余家不能再胡。</li>
-            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可（能扫穿 / 开舵 / 开招时没有「过」，只能做强制比）；自己摸牌后也可以选择直接出牌——但摸到的牌<b>能扫 / 扫穿 / 开舵 / 开招时就必须成那个比</b>，不能打牌；<b>能胡时先胡</b>（手牌已成胡，或者摸到的第四张并进原来的比后正好成胡，都可以不开舵直接胡，油数照算）。</li>
+            <li>轮到你可以吃、碰、胡时会弹操作按钮，不想响应点「过」即可（能扫穿 / 开舵 / 开招时没有「过」，只能做强制比）；自己摸牌后也可以选择直接出牌——但摸到的牌<b>能扫 / 扫穿 / 开舵 / 开招时就必须成那个比</b>，不能打牌；<b>能胡时先胡</b>（手牌已成胡，或者摸到的第四张并进原来的比后正好成胡，都可以不开舵直接胡，油数照算）。<b>吃是可选的</b>：自己摸到牌时能自摸吃（如摸到小八、手里有小七小九）也可以点「过」不吃、直接出牌，只有扫 / 扫穿 / 开舵 / 开招才是强制动作。</li>
           </ul>
         </section>
 
@@ -1332,6 +1334,40 @@ function render(state: GameState, events: { text: string }[]): void {
   const showActionBar = !pendingReveal && (mustRespond
     || (isMyTurn && (canHu || canChi || !!meldAction || (!tutBoard && !isResponseTurn && canDiscard))));
   const chiActions = humanActions.filter((a) => a.type === 'chi');
+  // 自摸吃是可选的（issue #10）：只有舵 / 扫 / 扫穿 / 开招是强制的，吃可以「过」；
+  // 玩家点「过」不吃后，本局面内隐藏吃按钮与吃角标，只保留出牌
+  const selfChiKey = !isResponseTurn && canChi
+    ? `${state.round}:${me}:${state.lastDraw?.card.id ?? ''}:${myPlayer.hand.length}`
+    : '';
+  const declinedSelfChi = !!selfChiKey && declinedSelfChiFor === selfChiKey;
+  // 吃按钮按牌面组合去重：手里有多张同牌时同一吃法会重复生成（如吃·伍陆柒 ×4），界面只显示一种
+  const chiFaceKey = (a: Action): string => {
+    const handCards = (a.cardIds ?? [])
+      .map((id) => myPlayer.hand.find((c) => c.id === id))
+      .filter((c): c is Card => !!c);
+    const trigger = state.lastDiscard?.card ?? myPlayer.hand.find((c) => c.id === a.cardId);
+    const cards = trigger ? sortHand([trigger, ...handCards]) : handCards;
+    return `${a.meldType ?? ''}:${cards.map((c) => cardLabel(c)).join('')}`;
+  };
+  const chiEntries: { action: Action; index: number; face: string }[] = [];
+  // 每个吃动作 → 它所属去重按钮的索引（同一牌面的重复组合映射到同一个按钮）
+  const chiEntryByAction = new Map<Action, number>();
+  {
+    const seen = new Set<string>();
+    const keyToIndex = new Map<string, number>();
+    chiActions.forEach((a, i) => {
+      const key = chiFaceKey(a);
+      const existing = keyToIndex.get(key);
+      if (seen.has(key) && existing !== undefined) {
+        chiEntryByAction.set(a, existing);
+        return;
+      }
+      seen.add(key);
+      keyToIndex.set(key, i);
+      chiEntryByAction.set(a, i);
+      chiEntries.push({ action: a, index: i, face: key.slice(key.indexOf(':') + 1) });
+    });
+  }
 
   // 可碰/吃/扫/扫穿时，把手牌里会用到的那几张标出来：
   // 同一张牌可能同时参与多种动作（如可吃顺子又可吃一二三），用不同颜色的小标签区分；
@@ -1365,7 +1401,8 @@ function render(state: GameState, events: { text: string }[]): void {
         const ids = myPlayer.hand.filter((c) => sameFace(c, discardCard)).map((c) => c.id);
         addMark(ids, 'peng', '碰', 'peng', 'peng');
       } else if (a.type === 'chi' && a.cardIds) {
-        const idx = chiActions.indexOf(a);
+        if (declinedSelfChi) continue; // 已点「过」不吃：不再标吃角标
+        const idx = chiEntryByAction.get(a) ?? chiActions.indexOf(a);
         addMark(a.cardIds, 'chi', '吃', `chi${idx}`, `chi:${idx}`);
       } else if (a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') {
         // 触发牌：响应阶段是别人打出的弃牌，摸牌阶段是刚摸到的牌；
@@ -1386,6 +1423,7 @@ function render(state: GameState, events: { text: string }[]): void {
   // 默认关闭，可在 HUD 一键开启（aiHintOn 持久化到 localStorage）。教学与揭示层不显示。
   let recAction: Action | undefined;
   let recCardIds: string[] = [];
+  let recChiEntryIndex: number | undefined;
   if (aiHintOn && myTurn && !tutBoard && !pendingReveal) {
     const pick = chooseAction(state, me, 'normal');
     if (pick) {
@@ -1404,6 +1442,10 @@ function render(state: GameState, events: { text: string }[]): void {
           const trigger = state.phase === 'response' ? state.lastDiscard?.card : state.lastDraw?.card;
           if (trigger) recCardIds = myPlayer.hand.filter((c) => c.id !== trigger.id && sameFace(c, trigger)).map((c) => c.id);
         }
+      }
+      if (recAction?.type === 'chi') {
+        const k = chiFaceKey(recAction);
+        recChiEntryIndex = chiEntries.find((e) => chiFaceKey(e.action) === k)?.index;
       }
     }
   }
@@ -1491,7 +1533,10 @@ function render(state: GameState, events: { text: string }[]): void {
       if (canPlay) return `已选 ${cardLabel(sel)}：点击「出牌」打出`;
       return `已选 ${cardLabel(sel)}：这张牌不能打出`;
     }
-    if (canChi) return '可以吃：点击「吃」按钮；或点击一张手牌选中后点「出牌」';
+    if (selfChiKey) {
+      if (declinedSelfChi) return '已过（不吃）：点击一张手牌选中，再点「出牌」打出';
+      return '可以吃（可选）：点「吃」或点「过」不吃；也可点击手牌选中后点「出牌」打出';
+    }
     return '点击一张手牌选中，再点「出牌」打出';
   };
   const hintText = computeHint(null);
@@ -1499,7 +1544,7 @@ function render(state: GameState, events: { text: string }[]): void {
   // AI 推荐按钮：返回是否推荐该动作，供按钮加「荐」标记（D-036）
   const recBtn = (type: Action['type'], chiIdx?: number): boolean => {
     if (!recAction) return false;
-    if (chiIdx !== undefined) return recAction.type === 'chi' && chiActions.indexOf(recAction) === chiIdx;
+    if (chiIdx !== undefined) return recChiEntryIndex === chiIdx;
     return recAction.type === type;
   };
   const recTag = '<span class="rec-tag">荐</span>';
@@ -1513,26 +1558,23 @@ function render(state: GameState, events: { text: string }[]): void {
       actionHTML += `<button class="${recBtn(t) ? 'rec' : ''}" data-act="${t}" data-hi="${t}">${meldBtnLabel(meldAction)}${recBtn(t) ? recTag : ''}</button>`;
     }
     if (canPeng) actionHTML += `<button class="${recBtn('peng') ? 'rec' : ''}" data-act="peng" data-hi="peng">碰${recBtn('peng') ? recTag : ''}</button>`;
-    if (canChi) {
-      // 吃：按钮直接标出这组吃法用到的三张牌（如「吃·三四五」），多个吃法时由玩家点选后再确认
-      const multiChi = chiActions.length > 1;
-      chiActions.forEach((a, i) => {
-        const handCards = (a.cardIds ?? [])
-          .map((id) => myPlayer.hand.find((c) => c.id === id))
-          .filter((c): c is Card => !!c);
-        // 响应阶段吃的是上家弃牌；自摸阶段吃的是刚摸到的牌，摸牌已并入手牌，用 action.cardId 取
-        const trigger = state.lastDiscard?.card
-          ?? state.players[me].hand.find((c) => c.id === a.cardId);
-        const cards = trigger ? sortHand([trigger, ...handCards]) : handCards;
-        const face = cards.map((c) => cardLabel(c)).join('');
-        const isRec = recBtn('chi', i);
-        actionHTML += `<button class="secondary chi-opt${isRec ? ' rec' : ''}" data-chi="${i}" data-hi="chi${i}">吃·${face}${isRec ? recTag : ''}</button>`;
+    if (canChi && !declinedSelfChi) {
+      // 吃：按钮直接标出这组吃法用到的三张牌（如「吃·三四五」），多个吃法时由玩家点选后再确认；
+      // 同一牌面组合只显示一个按钮（chiEntries 已按牌面去重）
+      const multiChi = chiEntries.length > 1;
+      chiEntries.forEach(({ index, face }) => {
+        const isRec = recBtn('chi', index);
+        actionHTML += `<button class="secondary chi-opt${isRec ? ' rec' : ''}" data-chi="${index}" data-hi="chi${index}">吃·${face}${isRec ? recTag : ''}</button>`;
       });
       if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
     }
     // 出牌按钮（D-056）：参考斗地主——先点手牌选中，再点「出牌」打出
     if (!isResponseTurn && canDiscard) {
       actionHTML += `<button class="play-btn" id="play-btn" data-act="discard" disabled>出牌</button>`;
+    }
+    // 自摸吃可以「过」（issue #10）：不吃就直接出牌，只有舵 / 扫 / 扫穿 / 开招是强制的
+    if (!tutBoard && !isResponseTurn && selfChiKey && !declinedSelfChi) {
+      actionHTML += `<button class="secondary" id="decline-chi-btn" type="button" title="不吃，直接出牌">过</button>`;
     }
     if (humanActions.some((a) => a.type === 'pass')) {
       actionHTML += `<button class="secondary${recBtn('pass') ? ' rec' : ''}" data-act="pass">过${recBtn('pass') ? recTag : ''}</button>`;
@@ -1636,7 +1678,7 @@ function render(state: GameState, events: { text: string }[]): void {
     ${revealHTML}
     ${tutBoard && tutorial?.boardDone && tutStep ? tutorialSuccessHTML(tutStep) : ''}`;
 
-  if (!tutBoard || !tutorial?.boardDone) bindUI(humanActions, tutBoard, isResponseTurn, computeHint);
+  if (!tutBoard || !tutorial?.boardDone) bindUI(humanActions, tutBoard, isResponseTurn, computeHint, selfChiKey);
   if (tutBoard) {
     document.getElementById('tut-exit')?.addEventListener('click', () => showTutorialHome());
     document.getElementById('tut-redo')?.addEventListener('click', () => renderTutorialStep());
@@ -1662,6 +1704,7 @@ function bindUI(
   tutBoard: boolean,
   isResponseTurn: boolean,
   computeHint: (selId: string | null) => string,
+  selfChiKey: string,
 ): void {
   const chiActions = humanActions.filter((a) => a.type === 'chi');
   // 比动作键 → 具体 Action：hu / peng / kan / saochuan / kaiduo / chi:<idx>
@@ -1771,19 +1814,25 @@ function bindUI(
   // 吃：单选直接吃；有多个吃法时先点选一个（选中并聚焦对应手牌），再点「确认吃」执行
   const chiBtns = Array.from(document.querySelectorAll<HTMLElement>('[data-chi]'));
   const confirmChi = document.getElementById('chi-confirm') as HTMLButtonElement | null;
-  const multiChi = chiActions.length > 1;
+  // 按钮已按牌面组合去重（chiEntries），按钮数量 > 1 才需要「选一种 + 确认吃」
+  const multiChi = chiBtns.length > 1;
   let chosenChi: number | null = null;
   const chosenTokens = (): string[] | null => (chosenChi === null ? null : [`chi${chosenChi}`]);
   const selectChi = (idx: number): void => {
     chosenChi = idx;
-    chiBtns.forEach((b, i) => b.classList.toggle('chosen', i === idx));
+    chiBtns.forEach((b) => b.classList.toggle('chosen', Number(b.dataset.chi) === idx));
     if (confirmChi) confirmChi.disabled = false;
     focusCards([`chi${idx}`]);
   };
   // 点带「吃」角标的手牌且有多种吃法时：定位到该牌参与的吃法并选中第一个，等玩家确认
   const chooseChiAndFocus = (acts: Action[], _cardEl: HTMLElement): void => {
     const idxs = acts.map((a) => chiActions.indexOf(a)).filter((i) => i >= 0);
-    if (idxs.length) selectChi(idxs[0]);
+    if (!idxs.length) return;
+    if (!multiChi) {
+      submit(chiActions[idxs[0]]);
+      return;
+    }
+    selectChi(idxs[0]);
   };
   chiBtns.forEach((el) => {
     const idx = Number(el.dataset.chi);
@@ -1820,6 +1869,12 @@ function bindUI(
     btn.addEventListener('mouseenter', () => focusCards(tokens));
     btn.addEventListener('mouseleave', () => focusCards(chosenTokens()));
     btn.addEventListener('click', () => focusCards(chosenTokens()));
+  });
+
+  // 自摸吃点「过」（issue #10）：不吃，隐藏吃按钮与吃角标，只保留出牌
+  document.getElementById('decline-chi-btn')?.addEventListener('click', () => {
+    declinedSelfChiFor = selfChiKey;
+    render(game!.state, []);
   });
 
   document.getElementById('reveal-btn')?.addEventListener('click', dismissReveal);

@@ -293,6 +293,26 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     expect(legalActions(r.state, 0).some((a) => a.type === 'discard')).toBe(true);
   });
 
+  // issue #10：吃是可选的，可以「过」不吃直接打牌；只有舵 / 扫 / 扫穿 / 开招才是强制的
+  it('自摸吃可以过：不吃直接打牌也能成功，不会被强制吃（issue #10）', () => {
+    const eight = mk('lower', 8, 9);
+    const seven = mk('lower', 7, 1);
+    const nine = mk('lower', 9, 1);
+    const state = craft([[seven, nine, ...loose(0)], loose(1), loose(2)], {
+      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: eight },
+    });
+    const acts = legalActions(state, 0);
+    expect(acts.some((a) => a.type === 'chi')).toBe(true);
+    const discard = acts.find((a) => a.type === 'discard');
+    expect(discard).toBeDefined();
+    // 不吃、直接打出一张牌（过）：合法且成功，不会被迫成吃比
+    const r = applyAction(state, discard!);
+    expect(r.error).toBeUndefined();
+    expect(r.state.players[0].melds).toHaveLength(0);
+    expect(r.state.phase).toBe('discard');
+    expect(r.state.currentSeat).toBe(1);
+  });
+
   it('自摸吃同样会触发下火：手里还有同牌面能成搭的组合一并亮出', () => {
     const eight = mk('lower', 8, 9);
     // 摸到小八；手里有小七小九可吃成七八九，另有一组「小八 大八 大八」大小搭（同牌面小八）
