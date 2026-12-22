@@ -51,6 +51,7 @@ const cfg: GameConfig = {
   multiWin: false,
   wakeMode: 'up-down',
   selfDrawMode: 'plus-one',
+  turnSeconds: 30,
   seed: 1,
 };
 
@@ -81,9 +82,7 @@ interface TutorialRuntime {
 let tutorial: TutorialRuntime | null = null;
 const TUT_KEY = 'paohuzi_tutorial_progress_v1';
 
-// 出牌倒计时
-const TURN_SECONDS = 20;      // 轮到你出牌：20 秒
-const RESPONSE_SECONDS = 15;  // 轮到你响应（碰/吃/胡）：15 秒
+// 出牌 / 响应倒计时：秒数取本局配置 state.config.turnSeconds（开局可选 30 / 60 / 90，默认 30）
 let timerInterval: number | undefined;
 let timerDeadline = 0;
 let timerTotal = 0;
@@ -261,6 +260,14 @@ function showSetup(): void {
             <button data-v="double">自摸翻倍</button>
           </div>
         </div>
+        <div class="field">
+          <label>每次出牌时间 <span class="hint">（默认 30 秒，可选 30 / 60 / 90 秒）</span></label>
+          <div class="seg" id="seg-turn">
+            <button data-v="30" class="on">30 秒</button>
+            <button data-v="60">60 秒</button>
+            <button data-v="90">90 秒</button>
+          </div>
+        </div>
         <button class="btn-primary" id="start-btn">开 局</button>
         <div class="setup-secondary">
           <button class="tutorial-entry" id="tutorial-btn" type="button"><span>新手教学</span><small>8 课 · 从认牌到出师</small></button>
@@ -291,6 +298,7 @@ function showSetup(): void {
   bindSeg('seg-oil', 'oilThreshold', (v) => Math.max(10, Number(v)));
   bindSeg('seg-wake', 'wakeMode', (v) => v);
   bindSeg('seg-selfdraw', 'selfDrawMode', (v) => v);
+  bindSeg('seg-turn', 'turnSeconds', (v) => Number(v));
 
   document.getElementById('start-btn')!.addEventListener('click', () => {
     game = new LocalGame(localCfg, 'normal');
@@ -1637,7 +1645,7 @@ function render(state: GameState, events: { text: string }[]): void {
         <span class="turn-pill ${myTurn ? 'mine' : ''}">
           <i class="turn-dot"></i>
           <span>${pendingReveal ? '抽牌定庄' : turnText}</span>
-          ${myTurn && !pendingReveal ? `<b id="turn-time">${isResponseTurn ? RESPONSE_SECONDS : TURN_SECONDS}s</b>` : ''}
+          ${myTurn && !pendingReveal ? `<b id="turn-time">${state.config.turnSeconds}s</b>` : ''}
         </span>
         <span class="pill">牌墙 ${state.wall.length}</span>
         <div class="hud-right">
@@ -1693,7 +1701,7 @@ function render(state: GameState, events: { text: string }[]): void {
     if (tutorial?.boardDone) document.getElementById('tut-next')?.addEventListener('click', tutorialNext);
   }
   if (myTurn && !tutBoard) {
-    startTurnTimer(isResponseTurn ? RESPONSE_SECONDS : TURN_SECONDS);
+    startTurnTimer(state.config.turnSeconds);
   }
   // 强制动作自动执行（D-060）：扫 / 扫穿 / 开舵 / 开招是强制的，不用玩家手动点按钮；
   // 胡优先于强制动作（D-047），能胡时 forcedMeld 为 null，只显示「胡」由玩家自己点；

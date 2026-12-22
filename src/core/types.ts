@@ -52,6 +52,7 @@ export interface GameConfig {
   multiWin: boolean;     // 默认 false
   wakeMode: WakeMode;    // 默认 'up-down'
   selfDrawMode: SelfDrawMode; // 默认 'plus-one'（自摸 +1 子），可开局配置为 'double'（自摸翻倍）
+  turnSeconds: number;   // 每次出牌 / 响应的倒计时秒数，默认 30，可选 30 / 60 / 90
   seed: number;          // 起始随机种子
 }
 

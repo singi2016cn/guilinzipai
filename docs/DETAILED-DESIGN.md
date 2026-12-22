@@ -122,6 +122,7 @@
 | `multiWin` | 一炮多响 | false | true / false（建议首版锁 false）| D-007 |
 | `wakeMode` | 翻醒方式 | `up-down` | `up-down` / `none` / `middle` `[ASSUMPTION]` | D-008 |
 | `selfDrawMode` | 自摸结算方式 | `plus-one`（自摸 +1 子） | `plus-one` / `double`（自摸翻倍，每家付 totalDuo × 2） | D-016 |
+| `turnSeconds` | 每次出牌 / 响应倒计时秒数 | 30 | 30 / 60 / 90（其他值按 30 处理） | D-064 |
 
 - 编辑时机：`lobby` 阶段房主可改；`dealing` 起锁定，改配置需开新局。
 - 联机：配置随 `RoomConfig` 消息下发，所有客户端以主机配置为唯一真相；中途加入者用当前配置校验。
@@ -184,6 +185,7 @@ interface GameConfig {
   multiWin: boolean;    // 默认 false
   wakeMode: WakeMode;   // 默认 'up-down'
   selfDrawMode: SelfDrawMode; // 默认 'plus-one'；'double' = 自摸翻倍
+  turnSeconds: number;  // 每次出牌 / 响应倒计时秒数，默认 30，可选 30 / 60 / 90
 }
 
 type Phase = 'lobby' | 'dealing' | 'draw' | 'discard' | 'response' | 'settle' | 'game-over';
@@ -349,6 +351,7 @@ dealing ──> draw ──> discard ──> response ──┬─ 有人胡/扫
 | T-05d | AI 出牌有用度（D-035） | 手牌含小写三×2+大写三×1+两孤张时，AI 打孤张而非拆搭（评分排除自身重复） | 单测 |
 | T-05e | AI 默认最短胡策略（D-061） | 听牌评估缺 1 张；多余牌直接打出；油不够时宁可多换一张保油数；碰能缩短路径才碰、同距离油低则过 | 单测 |
 | T-05f | 吃牌策略与下火（D-063） | 吃牌无利时过；同距离吃二七十得油（含下火比）才吃；吃后缩短路径才吃；吃牌自动下火且同牌面不残留；自摸吃无利时直接打牌 | 单测 |
+| T-05g | 每次出牌时间可配置（D-064） | 默认 30 秒，可选 30 / 60 / 90 秒，其他值回退 30 秒；牌桌倒计时按本局配置 | 单测 + 浏览器 |
 | T-06 | 优先级裁决 | 扫穿、胡、碰、吃同时出现 → 按 2.4 顺序选中；构造冲突全集 | 单测 |
 | T-07 | 强制动作 | 摸第三张同牌触发扫、第四张触发扫穿，且不可跳过 | 单测 |
 | T-08 | 非作弊 | AI 视图不含他人 hand；hard AI 决策仅依赖公开信息 | 单测 + 代码审查 |

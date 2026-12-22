@@ -375,6 +375,17 @@ describe('游戏流程与配置', () => {
     expect(setConfig(lobby, { oilThreshold: 15 }).config.oilThreshold).toBe(15);
   });
 
+  it('每次出牌时间默认 30 秒，可选 30 / 60 / 90 秒，其他值按 30 秒', () => {
+    expect(createGame({ seed: 1 }).config.turnSeconds).toBe(30);
+    expect(createGame({ seed: 1, turnSeconds: 60 }).config.turnSeconds).toBe(60);
+    expect(createGame({ seed: 1, turnSeconds: 90 }).config.turnSeconds).toBe(90);
+    expect(createGame({ seed: 1, turnSeconds: 45 }).config.turnSeconds).toBe(30);
+    const lobby = { ...createGame({ seed: 1 }), phase: 'lobby' as const };
+    expect(setConfig(lobby, { turnSeconds: 60 }).config.turnSeconds).toBe(60);
+    expect(setConfig(lobby, { turnSeconds: 90 }).config.turnSeconds).toBe(90);
+    expect(setConfig(lobby, { turnSeconds: 20 }).config.turnSeconds).toBe(30);
+  });
+
   it('电脑玩法人数上限 3 人：超过 3 人按 3 人；不足 3 人由 AI 托管补位', () => {
     const over = new LocalGame({ playerCount: 4, seed: 1, oilThreshold: 10 }, 'normal');
     expect(over.state.config.playerCount).toBe(3);

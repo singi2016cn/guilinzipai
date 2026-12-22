@@ -29,8 +29,15 @@ export const DEFAULT_CONFIG: GameConfig = {
   multiWin: false,
   wakeMode: 'up-down',
   selfDrawMode: 'plus-one',
+  turnSeconds: 30,
   seed: 1,
 };
+
+// 每次出牌 / 响应倒计时：只允许 30 / 60 / 90 秒，默认 30 秒
+const TURN_SECOND_OPTIONS = [30, 60, 90];
+function normalizeTurnSeconds(v: number | undefined): number {
+  return v !== undefined && TURN_SECOND_OPTIONS.includes(v) ? v : 30;
+}
 
 function handSize(playerCount: number): number {
   if (playerCount === 4) return 14;
@@ -94,6 +101,7 @@ export function createGame(
     ...raw,
     // 起胡油数最少 10 油，低于下限一律按 10 处理
     oilThreshold: Math.max(MIN_OIL_THRESHOLD, Math.floor(raw.oilThreshold)),
+    turnSeconds: normalizeTurnSeconds(raw.turnSeconds),
   };
   // 整副 80 张先洗一次：定庄时从这 80 张里抽牌比大小
   const drawDeck = shuffle(buildDeck(), cfg.seed >>> 0);
@@ -153,6 +161,7 @@ export function setConfig(state: GameState, patch: Partial<GameConfig>): GameSta
   const next = { ...state.config, ...patch };
   // 起胡油数最少 10 油
   next.oilThreshold = Math.max(MIN_OIL_THRESHOLD, Math.floor(next.oilThreshold));
+  next.turnSeconds = normalizeTurnSeconds(next.turnSeconds);
   return { ...state, config: next };
 }
 
