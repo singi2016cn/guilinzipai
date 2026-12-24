@@ -528,7 +528,7 @@ function showRules(): void {
           <ul>
             <li>辅助默认开启：手牌按「比」自动分组整理并标出油数，并显示 AI 推荐；关闭辅助后手牌按牌面排序平铺。轮到你摸牌后，<b>直接点击想打出的那张手牌即可打出</b>（不用再点「出牌」）。胡、吃、碰、过按钮会出现在手牌上方，不想响应点「过」。</li>
             <li><b>角标与强制动作</b>：可碰 / 吃 / 扫 / 扫穿 / 开舵 / 开招时，手牌里会用到的那几张会带彩色角标（碰金、吃青、扫紫、扫穿橙、开舵 / 开招粉）；<b>扫 / 扫穿 / 开舵 / 开招是强制动作，会自动执行</b>，不用手动点；吃是可选的（点「吃·xxx」按钮，或点「过」不吃直接出牌）；响应别人弃牌时点带角标的手牌会高亮对应按钮。</li>
-            <li><b>操作提示与辅助（默认开启）</b>：轮到你时，手牌上方会提示当前该做什么（如「点击一张手牌直接打出」「可以碰：点击对应按钮，或点「过」」「必须扫（自动执行）…」）。点右上角「辅助 开 / 关」可关闭辅助：关闭后不显示 AI 推荐、手牌按牌面平铺；开启时显示 AI 推荐（「荐」标，策略与电脑相同）并按「比」自动整理手牌。设置会记住。</li>
+            <li><b>操作提示与辅助（默认开启）</b>：轮到你时，手牌上方会提示当前该做什么（如「点击一张手牌直接打出」「可以碰：点击对应按钮，或点「过」」「必须扫（自动执行）…」）。点右上角「辅助 开 / 关」可关闭辅助：关闭后不显示 AI 推荐、手牌按牌面平铺；开启时显示 AI 推荐（「荐」标，策略与电脑相同）并按「比」自动整理手牌；推荐出牌优先打「臭张」（牌河已出现过的牌，降低点炮风险），且不拉长胡牌路径。设置会记住。</li>
             <li><b>重舵免打</b>：桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——<b>四张同牌合计有 2 组及以上</b>就是重舵（比区已亮 / 已盖的开舵、开招、扫穿，加上手上锁着的四张同牌都算，如比区一个扫穿 + 手上四张同牌），做完吃 / 碰 / 扫 / 开舵 / 开招这些比后<b>不用再打牌</b>，直接由下家摸牌；起手就带重舵的照常打牌，只在听牌时免打。</li>
             <li>比区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组比竖着堆成一摞——<b>从上往下数的第一张就是压在最下面那张</b>（被上面的牌盖住、只露上端字），所以吃进来的那张（以及下火比里同牌面的那张）就放在第一张；其余牌依次叠上来，最后一张完整可见。多组比从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙用一张牌背表示，另标「牌墙 N 张」。</li>
             <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
@@ -1739,7 +1739,7 @@ function render(state: GameState, events: GameEvent[]): void {
           <button class="next-round-btn" id="next-round-btn" type="button" title="直接开始下一局：当前这局不结算，重新抽牌定庄接着打">下一局</button>
           <button class="audio-toggle${audio.musicEnabled ? ' on' : ' off'}" data-audio="music" type="button" title="背景音乐：${audio.musicEnabled ? '开' : '关'}（点击切换）">音乐</button>
           <button class="audio-toggle${audio.sfxEnabled ? ' on' : ' off'}" data-audio="sfx" type="button" title="打牌音效：${audio.sfxEnabled ? '开' : '关'}（点击切换）">音效</button>
-          <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="辅助：默认开启，显示 AI 推荐（荐标）并按比自动整理手牌；点击可关闭（关闭后手牌按牌面平铺）">辅助 ${aiHintOn ? '开' : '关'}</button>
+          <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="辅助：默认开启，显示 AI 推荐（荐标，出牌优先臭张以降低点炮）并按比自动整理手牌；点击可关闭（关闭后手牌按牌面平铺）">辅助 ${aiHintOn ? '开' : '关'}</button>
           <button class="bug-report-btn" id="bug-report-btn" type="button" title="一键提交 Bug：自动附上本局日志、三家手牌与牌桌状态">报Bug</button>
           <a class="feedback-btn" href="${ISSUE_CHOOSE_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">反馈</a>
         </div>

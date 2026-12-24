@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { GameState, Action, Card } from '../src/core/types';
 import { createGame, applyAction, legalActions } from '../src/core/game';
-import { analyzeHand, chooseAction } from '../src/ai/ai';
+import { analyzeHand, chooseAction, staleFaces } from '../src/ai/ai';
 import { buildDeck, sortHand } from '../src/core/cards';
 import { sumOil } from '../src/core/melds';
 import type { Meld } from '../src/core/types';
@@ -534,5 +534,64 @@ describe('吃牌策略：有利才吃 + 下火（D-063）', () => {
     const legal = legalActions(state, 0);
     expect(legal.some((a) => a.type === 'chi')).toBe(true);
     expect(chooseAction(state, 0, 'normal')?.type).toBe('discard');
+  });
+
+});
+
+describe('默认出牌策略：臭张优先（D-071）', () => {
+  const mk = mkCard;
+  const craft = craftState;
+  // 20 张听牌手牌：四张同牌（锁定的扫穿）+ 4 个三张比 + 一对将 + 2 张搭子
+  const tenpaiHand = (): Card[] => [
+    mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3), mk('upper', 5, 4),
+    mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+    mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+    mk('lower', 2, 2), mk('lower', 7, 1), mk('lower', 10, 1),
+    mk('upper', 2, 2), mk('upper', 7, 1), mk('upper', 10, 1),
+    mk('lower', 9, 1), mk('lower', 9, 2),
+    mk('upper', 8, 1), mk('upper', 9, 2),
+  ];
+
+  it('臭张识别：牌河与末张弃牌按牌面（区分大小写）汇总', () => {
+    const s = craft([], {
+      lastDiscard: { seat: 1, card: mk('upper', 9, 2) },
+    });
+    s.discards = [
+      { seat: 1, card: mk('lower', 8, 2) },
+      { seat: 2, card: mk('upper', 9, 2) },
+    ];
+    const faces = staleFaces(s);
+    expect(faces.has(7)).toBe(true);  // 小写八
+    expect(faces.has(18)).toBe(true); // 大写九
+    expect(faces.has(8)).toBe(false); // 小写九未出现
+    expect(faces.size).toBe(2);
+  });
+
+  it('默认出牌优先打臭张：牌河已出现的牌优先于刚摸到的生张（降低点炮）', () => {
+    const stale = mk('upper', 9, 1);
+    const drawn = mk('lower', 8, 1);
+    const hand = [
+      mk('lower', 3, 1), mk('lower', 3, 2), mk('upper', 3, 1),
+      stale, drawn,
+    ];
+    const state = craft(hand, {
+      phase: 'discard', currentSeat: 0,
+      lastDraw: { seat: 0, card: drawn },
+      lastDiscard: { seat: 1, card: mk('upper', 9, 2) },
+    });
+    // 原策略（摸到优先 / 有用度同分按 id）会打 lower8-1；臭张策略应打牌河见过的 uppercase 九
+    expect(chooseAction(state, 0, 'normal')?.cardId).toBe(stale.id);
+  });
+
+  it('臭张不牺牲最短胡牌路径：听牌时仍打多余生张，不拆将去打臭张', () => {
+    const junk = mk('upper', 4, 1);
+    const hand = [...tenpaiHand(), junk];
+    const riverCard = mk('lower', 9, 3); // 臭张，但对应手里一对将（小写九）
+    const state = craft(hand, {
+      phase: 'discard', currentSeat: 0,
+      lastDraw: { seat: 0, card: junk },
+      lastDiscard: { seat: 1, card: riverCard },
+    });
+    expect(chooseAction(state, 0, 'normal')?.cardId).toBe(junk.id);
   });
 });

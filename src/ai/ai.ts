@@ -117,6 +117,16 @@ function visibleCounts(state: GameState, seat: number): number[] {
   return counts;
 }
 
+// 臭张（熟张）：牌河（弃牌区）已经出现过的牌面（大小写 + 点数）。
+// 别人已打过这张牌，说明多半不需要或已经成比，打出去点炮概率明显更低；
+// 默认 AI 与玩家辅助推荐出牌时优先搜索臭张（D-071）。
+export function staleFaces(state: GameState): Set<number> {
+  const faces = new Set<number>();
+  for (const d of state.discards) faces.add(faceOf(d.card));
+  if (state.lastDiscard) faces.add(faceOf(state.lastDiscard.card));
+  return faces;
+}
+
 export interface HandEval {
   missing: number;         // 还需要的摸牌次数（越少越快胡）
   oil: number;             // 按最优结构预计可达的总油数（含比区已有油）
@@ -544,6 +554,28 @@ function evaluateAction(state: GameState, seat: number, action: Action): HandEva
   return analyzeHand(player.hand, player.melds, st.config, visibleCounts(st, seat), offset);
 }
 
+// 在一组候选弃牌中挑具体一张：摸到的牌优先直接打出，否则按有用度最低选（hard 略偏大/红牌）
+function pickDiscard(pool: Action[], hand: Card[], drawn: Card | undefined, difficulty: Difficulty): Action {
+  if (drawn && pool.some((a) => a.cardId === drawn.id)) {
+    return pool.find((a) => a.cardId === drawn.id)!;
+  }
+  let best = pool[0];
+  let bestScore = Infinity;
+  for (const action of pool) {
+    const card = hand.find((c) => c.id === action.cardId)!;
+    let score = cardUsefulness(hand, card);
+    if (difficulty === 'hard') {
+      if (card.color === 'red') score += 3;
+      if (card.case === 'upper') score += 1;
+    }
+    if (score < bestScore || (score === bestScore && (action.cardId ?? '') < (best.cardId ?? ''))) {
+      bestScore = score;
+      best = action;
+    }
+  }
+  return best;
+}
+
 export function chooseAction(state: GameState, seat: number, difficulty: Difficulty = 'normal'): Action | null {
   const legal = legalActions(state, seat);
   if (legal.length === 0) return null;
@@ -589,32 +621,33 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
     const visible = visibleCounts(state, seat);
     const baseEval = analyzeHand(hand, state.players[seat].melds, state.config, visible, 0);
 
-    // 在评估给出的弃牌牌面里挑一张打出（同牌面按有用度 / 花色兜底，摸到的牌优先直接打出）
+    // 在评估给出的弃牌牌面里挑一张打出：首先搜索牌河出现过的「臭张」（降低点炮概率），
+    // 臭张内部仍按摸到优先 / 有用度最低 / 花色兜底；不牺牲最短胡牌路径与油数达标
     const discardSet = new Set(baseEval.discardFaces);
-    let candidates = discards.filter((a) => {
+    const candidates = discards.filter((a) => {
       const card = hand.find((c) => c.id === a.cardId);
       return !!card && discardSet.has(faceOf(card));
     });
-    if (!candidates.length) candidates = discards;
+    const pool = candidates.length ? candidates : discards;
     const drawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
-    let bestDiscard: Action;
-    if (drawn && candidates.some((a) => a.cardId === drawn.id)) {
-      bestDiscard = candidates.find((a) => a.cardId === drawn.id)!;
-    } else {
-      bestDiscard = candidates[0];
-      let bestScore = Infinity;
-      for (const action of candidates) {
-        const card = hand.find((c) => c.id === action.cardId)!;
-        let score = cardUsefulness(hand, card);
-        if (difficulty === 'hard') {
-          if (card.color === 'red') score += 3;
-          if (card.case === 'upper') score += 1;
-        }
-        if (score < bestScore || (score === bestScore && (action.cardId ?? '') < (bestDiscard.cardId ?? ''))) {
-          bestScore = score;
-          bestDiscard = action;
-        }
-      }
+    const stale = staleFaces(state);
+    const isStale = (a: Action) => {
+      const card = hand.find((c) => c.id === a.cardId);
+      return !!card && stale.has(faceOf(card));
+    };
+    const stalePool = pool.filter(isStale);
+    let bestDiscard = pickDiscard(stalePool.length ? stalePool : pool, hand, drawn, difficulty);
+    if (!isStale(bestDiscard)) {
+      // 最优路径候选里没有臭张：退而在全部合法弃牌里找臭张，
+      // 只在「不拉长胡牌距离、不降低油数」时才改打臭张
+      const safeStale = discards.filter((a) => {
+        if (!isStale(a)) return false;
+        const ev = evaluateAction(state, seat, a);
+        return ev.feasible === baseEval.feasible
+          && ev.missing <= baseEval.missing
+          && ev.oil >= baseEval.oil;
+      });
+      if (safeStale.length) bestDiscard = pickDiscard(safeStale, hand, drawn, difficulty);
     }
 
     // 自摸吃是可选的：也纳入最短胡评估（只在严格更优时吃）
