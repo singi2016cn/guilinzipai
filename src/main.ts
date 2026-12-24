@@ -1688,7 +1688,7 @@ function render(state: GameState, events: GameEvent[]): void {
     if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能打牌，自动执行）…`;
     if (selfChiKey) {
       if (declinedSelfChi) return '已过（不吃）：点击一张手牌直接打出';
-      return '可以吃（可选）：点「吃」或点「过」不吃；也可直接点击一张手牌打出' + qzNote;
+      return '可以吃（可选）：点「吃」，或点「过」直接打出刚摸到的牌' + qzNote;
     }
     return '点击一张手牌直接打出' + qzNote;
   };
@@ -1733,9 +1733,9 @@ function render(state: GameState, events: GameEvent[]): void {
       });
       if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
     }
-    // 自摸吃可以「过」（issue #10）：不吃就直接出牌，只有舵 / 扫 / 扫穿 / 开招是强制的
+    // 自摸吃可以「过」（issue #10 / D-073）：点过直接打出刚摸到的牌，不必再点一次手牌
     if (!tutBoard && !isResponseTurn && selfChiKey && !declinedSelfChi) {
-      actionHTML += `<button class="secondary" id="decline-chi-btn" type="button" title="不吃，直接出牌">过</button>`;
+      actionHTML += `<button class="secondary" id="decline-chi-btn" type="button" title="不吃，直接打出刚摸到的牌">过</button>`;
     }
     if (humanActions.some((a) => a.type === 'pass')) {
       actionHTML += `<button class="secondary${recBtn('pass') ? ' rec' : ''}" data-act="pass">过${recBtn('pass') ? recTag : ''}</button>`;
@@ -2044,8 +2044,20 @@ function bindUI(
     btn.addEventListener('click', () => focusCards(chosenTokens()));
   });
 
-  // 自摸吃点「过」（issue #10）：不吃，隐藏吃按钮与吃角标，只保留出牌
+  // 自摸吃点「过」（D-073）：不吃且直接打出刚摸到的牌，不需要再点一次手牌。
+  // 兜底：若摸到的牌被锁定不可单独打出，则退化为隐藏吃按钮与吃角标、由玩家手选出牌。
   document.getElementById('decline-chi-btn')?.addEventListener('click', () => {
+    const drawn = game?.state.lastDraw;
+    const drawnId = drawn && drawn.seat === game!.humanSeat() ? drawn.card.id : undefined;
+    const discard = drawnId
+      ? humanActions.find((a) => a.type === 'discard' && a.cardId === drawnId)
+      : undefined;
+    declinedSelfChiFor = null;
+    if (discard) {
+      focusCards(null);
+      submit(discard);
+      return;
+    }
     declinedSelfChiFor = selfChiKey;
     render(game!.state, []);
   });
@@ -2253,13 +2265,14 @@ function bootIssue9Repro(): boolean {
   return true;
 }
 
-// 本地复现清张标记（仅开发环境）：
+// 本地复现清张标记与自摸吃「过」（仅开发环境）：
 // - ?repro=qingzhang：上家打出小六，吃四五六后打上八即听牌 → 吃按钮与手牌标「清张」
 // - ?repro=qingzhang-discard：摸到多余的上四，打掉即听牌 → 该手牌标「清张」
+// - ?repro=pass-draw：自己摸到小六，手里小四小五可自摸吃 → 点「过」直接打出小六
 function bootQingZhangRepro(): boolean {
   if (!import.meta.env.DEV) return false;
   const mode = new URLSearchParams(location.search).get('repro');
-  if (mode !== 'qingzhang' && mode !== 'qingzhang-discard') return false;
+  if (mode !== 'qingzhang' && mode !== 'qingzhang-discard' && mode !== 'pass-draw') return false;
   const mk = (cs: 'lower' | 'upper', rank: number, n: number): Card => ({
     id: `${cs === 'upper' ? 'U' : 'L'}${rank}-${n}`,
     case: cs, rank: rank as Card['rank'],
@@ -2276,29 +2289,34 @@ function bootQingZhangRepro(): boolean {
     mk('lower', 9, 1), mk('lower', 9, 2),
     mk('upper', 8, 1), mk('upper', 9, 2),
   ];
+  const passDraw = mk('lower', 6, 1);
   const hand = mode === 'qingzhang-discard'
     ? sortHand([...tenpai, junk])
-    : sortHand([
-        ...tenpai.slice(0, 15),
-        mk('lower', 4, 1), mk('lower', 5, 1),
-        mk('lower', 8, 1), mk('lower', 9, 1), mk('upper', 8, 2),
-      ]);
+    : mode === 'pass-draw'
+      ? sortHand([...tenpai.slice(0, 15), mk('lower', 4, 1), mk('lower', 5, 1), passDraw])
+      : sortHand([
+          ...tenpai.slice(0, 15),
+          mk('lower', 4, 1), mk('lower', 5, 1),
+          mk('lower', 8, 1), mk('lower', 9, 1), mk('upper', 8, 2),
+        ]);
   const cfg = { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none' as const, selfDrawMode: 'plus-one' as const };
   const s0 = createGame(cfg, { fixedDealer: 0 });
   const used = new Set<string>([...hand.map((c) => c.id), target.id]);
+  const myTurn = mode === 'qingzhang-discard' || mode === 'pass-draw';
   game = new LocalGame(cfg, 'normal');
   game.onChange(render);
   game.state = {
     ...s0,
-    phase: mode === 'qingzhang-discard' ? 'discard' : 'response',
-    currentSeat: mode === 'qingzhang-discard' ? 0 : 2,
+    phase: myTurn ? 'discard' : 'response',
+    currentSeat: myTurn ? 0 : 2,
     players: s0.players.map((p) => p.seat === 0
       ? { ...p, hand }
       : { ...p, hand: [mk('upper', 9, 10 + p.seat)] }),
     wall: s0.wall.filter((c) => !used.has(c.id)),
-    lastDraw: mode === 'qingzhang-discard' ? { seat: 0, card: junk } : undefined,
-    lastDiscard: mode === 'qingzhang-discard' ? undefined : { seat: 2, card: target },
-    discards: mode === 'qingzhang-discard' ? [] : [{ seat: 2, card: target }],
+    lastDraw: mode === 'qingzhang-discard' ? { seat: 0, card: junk }
+      : mode === 'pass-draw' ? { seat: 0, card: passDraw } : undefined,
+    lastDiscard: myTurn ? undefined : { seat: 2, card: target },
+    discards: myTurn ? [] : [{ seat: 2, card: target }],
     round: 2,
   };
   tutorial = null;
