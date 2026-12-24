@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import type { GameState, SettleResult } from '../src/core/types';
 import { createGame } from '../src/core/game';
+import { buildDeck } from '../src/core/cards';
 import {
   buildRecord, stateKey, appendRecord, saveHistory, loadHistory, clearHistory,
-  relSeatName, actionLine, actionLines, formatLog, formatMarkdown,
+  relSeatName, actionLine, actionLines, winningCardOf, formatLog, formatMarkdown,
   MAX_HISTORY, HISTORY_KEY, type RoundRecord,
 } from '../src/game/history';
 
@@ -64,6 +65,7 @@ describe('动作可读性', () => {
       type: 'chi', seat: 0, cardId: 'L8-1', cardIds: ['L7-1', 'L9-1'], meldType: 'sequence',
     })).toBe('吃 七八九（顺子）');
     expect(actionLine({ type: 'hu', seat: 0 })).toBe('胡牌');
+    expect(actionLine({ type: 'hu', seat: 0, cardId: 'L8-1' })).toBe('胡牌 八');
     expect(actionLine({ type: 'pass', seat: 2 })).toBe('过');
   });
 });
@@ -90,6 +92,31 @@ describe('归档记录', () => {
     expect(lines[0]).toContain('我 摸牌');
     expect(lines[2]).toContain('下家 碰 五');
     expect(lines[3]).toContain('我 胡牌');
+  });
+
+  it('记录最后胡的牌（自摸与点炮都从 settleResult 落盘）', () => {
+    const winCard = buildDeck().find((c) => c.id === 'L8-1')!;
+    const s = baseState({
+      phase: 'game-over',
+      settleResult: winResult({ winType: 'discard', fromSeat: 2, winningCard: winCard }),
+      log: [
+        { type: 'discard', seat: 2, cardId: 'L8-1' },
+        { type: 'hu', seat: 0, cardId: 'L8-1' },
+      ],
+    });
+    const rec = buildRecord(s, 0, 3);
+    expect(rec.result.winningCard).toBe('八');
+    expect(winningCardOf(rec)).toBe('八');
+    expect(actionLines(rec)[1]).toBe('002. 我 胡牌 八');
+  });
+
+  it('旧记录无 winningCard 字段时从 hu 动作回退推导', () => {
+    const rec = buildRecord(baseState({
+      phase: 'game-over', settleResult: winResult(),
+      log: [{ type: 'hu', seat: 1, cardId: 'U10-1' }],
+    }), 0, 4);
+    expect(rec.result.winningCard).toBeUndefined();
+    expect(winningCardOf(rec)).toBe('拾');
   });
 
   it('荒牌局：结果标记为 draw', () => {
@@ -128,6 +155,16 @@ describe('导出格式', () => {
     expect(text).toContain('### 操作记录');
     expect(text).toContain('```json');
     expect(text).toContain('"cardId": "L9-1"');
+  });
+
+  it('导出内容包含最后胡的牌（复盘与 AI 分析可直接看到）', () => {
+    const text = formatLog([rec()]);
+    const md = formatMarkdown([rec()]);
+    expect(text).toContain('我 胡牌 八');
+    expect(text).toContain('自摸胡牌 八');
+    expect(text).toContain('胡牌张：八');
+    expect(md).toContain('我 胡牌 八');
+    expect(md).toContain('胡牌张：八');
   });
 });
 

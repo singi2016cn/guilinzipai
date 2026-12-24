@@ -15,7 +15,8 @@ import {
 import { createTutorialScenario } from './tutorial/scenarios';
 import {
   buildRecord, stateKey, appendRecord, loadHistory, saveHistory, clearHistory,
-  relSeatName, actionLines, formatLog, formatMarkdown, type RoundRecord,
+  relSeatName, actionLine, cardLabelOf, winningCardOf,
+  formatLog, formatMarkdown, type RoundRecord,
 } from './game/history';
 import {
   collectBugReport, buildIssueUrlResult, formatBugReportMarkdown, bugIssueTitle,
@@ -803,7 +804,8 @@ function resultBadge(rec: RoundRecord): string {
   const who = relSeatName(r.winner!, rec.humanSeat, rec.playerCount);
   const won = r.winner === rec.humanSeat;
   const type = r.winType === 'self-draw' ? '自摸' : '点炮';
-  return `<span class="hist-badge ${won ? 'win' : 'lose'}">${who} ${type} · ${r.totalOil} 胡 / ${r.totalDuo} 子</span>`;
+  const tile = winningCardOf(rec);
+  return `<span class="hist-badge ${won ? 'win' : 'lose'}">${who} ${type}${tile ? ` <b class="hist-win-tile">${tile}</b>` : ''} · ${r.totalOil} 胡 / ${r.totalDuo} 子</span>`;
 }
 
 function downloadBlob(name: string, blob: Blob): void {
@@ -881,7 +883,15 @@ function showHistory(): void {
 function showHistoryDetail(id: string): void {
   const rec = loadHistory().find((r) => r.id === id);
   if (!rec) { showHistory(); return; }
-  const lines = actionLines(rec);
+  const winTile = winningCardOf(rec);
+  // 操作记录：胡牌那一步把最后胡的牌高亮标出（与结算页金框「胡」呼应）
+  const actionRows = rec.actions.map((a, i) => {
+    const who = relSeatName(a.seat, rec.humanSeat, rec.playerCount);
+    const text = actionLine(a);
+    const tile = a.type === 'hu' && a.cardId ? cardLabelOf(a.cardId) : '';
+    const body = tile ? text.replace(tile, `<b class="hist-win-tile">${tile}</b>`) : text;
+    return `<div class="hist-action-line${tile ? ' hu-line' : ''}">${String(i + 1).padStart(3, '0')}. ${who} ${body}</div>`;
+  }).join('') || '<div class="hist-empty-inline">无操作记录</div>';
   const r = rec.result;
   const resultLines: string[] = [];
   if (r.kind === 'draw') {
@@ -906,12 +916,15 @@ function showHistoryDetail(id: string): void {
     </div>
     <div class="hist-detail-summary">${resultBadge(rec)}</div>
     <div class="hist-detail-block">
-      <div class="hist-block-title">操作记录 <small>${lines.length} 步</small></div>
-      <div class="hist-actions-list">${lines.map((l) => `<div class="hist-action-line">${l}</div>`).join('') || '<div class="hist-empty-inline">无操作记录</div>'}</div>
+      <div class="hist-block-title">操作记录 <small>${rec.actions.length} 步</small></div>
+      <div class="hist-actions-list">${actionRows}</div>
     </div>
     <div class="hist-detail-block">
       <div class="hist-block-title">结算</div>
-      <div class="hist-result-lines">${resultLines.map((l) => `<div>${l}</div>`).join('')}</div>
+      <div class="hist-result-lines">
+        ${winTile ? `<div class="hist-win-tile-line">最后胡的牌：<b class="hist-win-tile">${winTile}</b></div>` : ''}
+        ${resultLines.map((l) => `<div>${l}</div>`).join('')}
+      </div>
     </div>
     <div class="hist-toolbar">
       <button class="hist-tool" id="hist-one-log" type="button">导出本局 .log</button>

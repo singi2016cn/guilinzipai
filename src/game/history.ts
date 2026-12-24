@@ -11,6 +11,7 @@ export interface HistoryResult {
   kind: 'win' | 'draw';              // 有人胡牌 / 荒牌流局
   winner?: number;
   winType?: 'self-draw' | 'discard';
+  winningCard?: string;              // 最后胡的牌（牌面，如「小八」），供复盘高亮
   fromSeat?: number;                 // 点炮者
   baseOil?: number;
   wakeOil?: number;
@@ -46,7 +47,7 @@ type SelfDrawName = GameConfig['selfDrawMode'];
 const FULL_DECK = buildDeck();
 const CARD_BY_ID: Map<string, Card> = new Map(FULL_DECK.map((c) => [c.id, c]));
 
-function labelOf(id: string | undefined): string {
+export function cardLabelOf(id: string | undefined): string {
   if (!id) return '?';
   const c = CARD_BY_ID.get(id);
   return c ? cardLabel(c) : id;
@@ -70,10 +71,10 @@ interface WakeSummary {
 
 function wakeText(w: WakeRound): WakeSummary {
   return {
-    card: labelOf(w.wakeCard.id),
+    card: cardLabelOf(w.wakeCard.id),
     up: w.upRank,
     down: w.downRank,
-    hits: w.hits.map((h) => labelOf(h.cardId)),
+    hits: w.hits.map((h) => cardLabelOf(h.cardId)),
   };
 }
 
@@ -86,6 +87,7 @@ function resultOf(state: GameState): HistoryResult {
     kind: 'win',
     winner: r.winner,
     winType: r.winType,
+    winningCard: r.winningCard ? cardLabelOf(r.winningCard.id) : undefined,
     fromSeat: r.fromSeat,
     baseOil: r.baseOil,
     wakeOil: r.wakeOil,
@@ -127,7 +129,7 @@ export function actionLine(action: Action): string {
   let body: string;
   switch (action.type) {
     case 'discard':
-      body = `打出 ${labelOf(action.cardId)}`;
+      body = `打出 ${cardLabelOf(action.cardId)}`;
       break;
     case 'chi': {
       // 按牌面顺序展示（吃进的那张未必排在末尾，如七九吃八 → 七八九）
@@ -139,20 +141,21 @@ export function actionLine(action: Action): string {
       break;
     }
     case 'peng':
-      body = `碰 ${labelOf(action.cardId)}`;
+      body = `碰 ${cardLabelOf(action.cardId)}`;
       break;
     case 'kan':
-      body = `坎/扫 ${labelOf(action.cardId)}`;
+      body = `坎/扫 ${cardLabelOf(action.cardId)}`;
       break;
     case 'saochuan':
-      body = `扫穿 ${labelOf(action.cardId)}`;
+      body = `扫穿 ${cardLabelOf(action.cardId)}`;
       break;
     case 'kaiduo':
       // 比区已有碰再接第 4 张叫「开舵」，手牌三张 + 别人打出第 4 张叫「开招」
-      body = `${action.fromPeng === false ? '开招' : '开舵'} ${labelOf(action.cardId)}`;
+      body = `${action.fromPeng === false ? '开招' : '开舵'} ${cardLabelOf(action.cardId)}`;
       break;
     case 'hu':
-      body = '胡牌';
+      // 记录最后胡的牌（自摸为摸到的那张，点炮为对方打出的那张）
+      body = action.cardId ? `胡牌 ${cardLabelOf(action.cardId)}` : '胡牌';
       break;
     case 'pass':
       body = '过';
@@ -180,12 +183,20 @@ function configText(rec: RoundRecord): string {
   return `${rec.playerCount} 人局 / 起胡 ${rec.config.oilThreshold} 油 / ${wake} / ${self}`;
 }
 
+// 最后胡的牌：优先取归档字段，旧记录从 hu 动作回退推导（hu.cardId 一直有记录）
+export function winningCardOf(rec: RoundRecord): string | undefined {
+  if (rec.result.winningCard) return rec.result.winningCard;
+  const hu = [...rec.actions].reverse().find((a) => a.type === 'hu' && a.cardId);
+  return hu?.cardId ? cardLabelOf(hu.cardId) : undefined;
+}
+
 function resultTitle(rec: RoundRecord): string {
   const r = rec.result;
   if (r.kind === 'draw') return '荒牌流局';
   const who = relSeatName(r.winner!, rec.humanSeat, rec.playerCount);
   const type = r.winType === 'self-draw' ? '自摸' : '点炮';
-  return `${who} ${type}胡牌 · ${r.totalOil} 油 = ${r.totalDuo} 子`;
+  const tile = winningCardOf(rec);
+  return `${who} ${type}胡牌${tile ? ` ${tile}` : ''} · ${r.totalOil} 油 = ${r.totalDuo} 子`;
 }
 
 function dateText(ms: number): string {
@@ -198,6 +209,8 @@ function resultDetailLines(rec: RoundRecord): string[] {
   const r = rec.result;
   if (r.kind === 'draw') return ['牌墙摸尽，无人胡牌，本局流局。'];
   const out: string[] = [];
+  const tile = winningCardOf(rec);
+  if (tile) out.push(`胡牌张：${tile}`);
   out.push(`底牌 ${r.baseOil} 油${r.wakeOil ? ` + 翻醒 ${r.wakeOil} 油` : ''} = ${r.totalOil} 油 → 折算 ${r.totalDuo} 子`);
   if (r.winType === 'discard' && r.fromSeat !== undefined) {
     out.push(`放炮者：${relSeatName(r.fromSeat, rec.humanSeat, rec.playerCount)}（付 ${r.settleDuo} 子 ×2 = ${(r.settleDuo ?? 0) * 2} 子）`);

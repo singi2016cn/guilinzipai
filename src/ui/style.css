@@ -888,6 +888,14 @@ body {
 .hist-action-line:last-child { border-bottom: none; }
 .hist-result-lines { font-size: 13px; color: var(--ink); line-height: 1.8; }
 .hist-result-lines b { color: #b07d0a; }
+/* 最后胡的牌：金框高亮（与结算页「胡」金框一致） */
+.hist-win-tile { display: inline-block; padding: 0 5px; border-radius: 4px;
+  background: #fff3c4; border: 1px solid #d9a514; color: #8a5a00; font-weight: 700;
+  box-shadow: 0 0 0 1px rgba(217,165,20,.3); }
+.hist-badge .hist-win-tile { background: #fffdf2; }
+.hist-action-line.hu-line { background: rgba(217,165,20,.12); border-radius: 4px;
+  padding: 3px 6px; margin: 2px -6px; border-bottom: none; font-weight: 600; }
+.hist-win-tile-line { margin-bottom: 4px; font-weight: 600; }
 
 /* 中矮屏（多数笔记本 / 1080p 窗口，高度 ≤1180）：所有牌统一等比缩小（仍是同一套双字真实字牌，
    大小样式完全一致，不简化），同时压缩留白、牌墙改紧凑排布，保证比区都上了牌桌后仍完整可见 */
