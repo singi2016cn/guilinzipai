@@ -3,7 +3,7 @@ import type { Action, GameConfig, GameState, GameEvent, Card, Meld, WakeRound } 
 import { cardLabel, sortHand } from './core/cards';
 import { sumOil, meldOil, lockedSameGroups } from './core/melds';
 import { groupHand, meldStackCards, meldLabel } from './core/grouping';
-import { chooseAction } from './ai/ai';
+import { chooseAction, qingZhangActionSet } from './ai/ai';
 import { LocalGame } from './game/localGame';
 import { applyAction, createGame } from './core/game';
 import {
@@ -528,7 +528,7 @@ function showRules(): void {
           <ul>
             <li>辅助默认开启：手牌按「比」自动分组整理并标出油数，并显示 AI 推荐；关闭辅助后手牌按牌面排序平铺。轮到你摸牌后，<b>直接点击想打出的那张手牌即可打出</b>（不用再点「出牌」）。胡、吃、碰、过按钮会出现在手牌上方，不想响应点「过」。</li>
             <li><b>角标与强制动作</b>：可碰 / 吃 / 扫 / 扫穿 / 开舵 / 开招时，手牌里会用到的那几张会带彩色角标（碰金、吃青、扫紫、扫穿橙、开舵 / 开招粉）；<b>扫 / 扫穿 / 开舵 / 开招是强制动作，会自动执行</b>，不用手动点；吃是可选的（点「吃·xxx」按钮，或点「过」不吃直接出牌）；响应别人弃牌时点带角标的手牌会高亮对应按钮。</li>
-            <li><b>操作提示与辅助（默认开启）</b>：轮到你时，手牌上方会提示当前该做什么（如「点击一张手牌直接打出」「可以碰：点击对应按钮，或点「过」」「必须扫（自动执行）…」）。点右上角「辅助 开 / 关」可关闭辅助：关闭后不显示 AI 推荐、手牌按牌面平铺；开启时显示 AI 推荐（「荐」标，策略与电脑相同）并按「比」自动整理手牌；推荐出牌优先打「臭张」（牌河已出现过的牌，降低点炮风险），且不拉长胡牌路径。设置会记住。</li>
+            <li><b>操作提示与辅助（默认开启）</b>：轮到你时，手牌上方会提示当前该做什么（如「点击一张手牌直接打出」「可以碰：点击对应按钮，或点「过」」「必须扫（自动执行）…」）。点右上角「辅助 开 / 关」可关闭辅助：关闭后不显示 AI 推荐、手牌按牌面平铺；开启时显示 AI 推荐（「荐」标，策略与电脑相同）并按「比」自动整理手牌；做完即听牌的操作标「清张」（优先于吃 / 碰 / 扫 / 开招 / 开舵与「荐」标），推荐出牌优先打「臭张」（牌河已出现过的牌，降低点炮风险），且不拉长胡牌路径。设置会记住。</li>
             <li><b>重舵免打</b>：桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——<b>四张同牌合计有 2 组及以上</b>就是重舵（比区已亮 / 已盖的开舵、开招、扫穿，加上手上锁着的四张同牌都算，如比区一个扫穿 + 手上四张同牌），做完吃 / 碰 / 扫 / 开舵 / 开招这些比后<b>不用再打牌</b>，直接由下家摸牌；起手就带重舵的照常打牌，只在听牌时免打。</li>
             <li>比区在牌桌上、每位玩家自己的<b>正前方</b>（你的在你手牌上方、对家的在头像下方、下家的在头像左侧），出牌区在各自右手边角落。一组比竖着堆成一摞——<b>从上往下数的第一张就是压在最下面那张</b>（被上面的牌盖住、只露上端字），所以吃进来的那张（以及下火比里同牌面的那张）就放在第一张；其余牌依次叠上来，最后一张完整可见。多组比从左到右排开；出牌区每 3 张堆成一摞，第 4 张起横向另起一摞。桌心的牌墙用一张牌背表示，另标「牌墙 N 张」。</li>
             <li>轮到你出牌有 <b>20 秒</b>倒计时，需要响应吃 / 碰 / 胡有 <b>15 秒</b>；超时会自动帮你出牌或过（能胡则自动胡）。</li>
@@ -1306,6 +1306,11 @@ function render(state: GameState, events: GameEvent[]): void {
     ? mustRespond
     : state.phase === 'discard' && state.currentSeat === me && humanActions.length > 0);
   const isResponseTurn = state.phase === 'response';
+  // 清张（D-072）：做完这次操作即进入听牌（再补一张就能胡且油数达标）。
+  // 清张标记优先于吃 / 碰 / 扫 / 扫穿 / 开招 / 开舵，胡仍最高优先。
+  const qingZhangSet = myTurn && !tutBoard
+    ? qingZhangActionSet(state, me, humanActions)
+    : new Set<Action>();
   // 当前行动/出牌的人：轮到我 → 我；否则响应阶段看谁打出牌，出牌阶段看 currentSeat
   const activeSeat = myTurn
     ? me
@@ -1328,6 +1333,8 @@ function render(state: GameState, events: GameEvent[]): void {
         && a.cardId === myDrawn.id)
     : [];
   const DRAW_OP_LABEL: Record<string, string> = { hu: '可胡', kan: '可扫', saochuan: '可扫穿', kaiduo: '可开舵', chi: '可吃' };
+  // 清张标记优先于其他操作提示（D-072）
+  const drawOpLabel = (o: Action): string => qingZhangSet.has(o) ? '清张' : (DRAW_OP_LABEL[o.type] ?? '可操作');
   // 强制比（扫 / 扫穿 / 开舵 / 开招）：能做就必须做，不能打牌、不能碰；
   // 响应别人弃牌时的扫穿 / 开舵 / 开招同样强制，不能过、不能吃
   const MELD_BTN: Record<string, string> = { kan: '扫', saochuan: '扫穿', kaiduo: '开舵' };
@@ -1363,11 +1370,12 @@ function render(state: GameState, events: GameEvent[]): void {
     const showDrawn = seat === me && !!myDrawn;
     let drawnHTML = '';
     if (showDrawn && myDrawn) {
-      const opCls = drawOps.length ? `act-mark act-${drawOps[0].type}` : '';
+      const drawHasQZ = drawOps.some((o) => qingZhangSet.has(o));
+      const opCls = drawOps.length ? `act-mark act-${drawHasQZ ? 'qingzhang' : drawOps[0].type}` : '';
       // 摸到的这张牌能扫 / 扫穿时，扫是盖牌：对其他人不展示牌面（这里仍让本人看清牌面，并标「盖」）
       const willCover = drawOps.some((o) => o.type === 'kan' || o.type === 'saochuan');
       const opsHTML = drawOps.length
-        ? `<span class="drawn-ops">${drawOps.map((o) => `<span class="drawn-op act-${o.type}">${DRAW_OP_LABEL[o.type] ?? '可操作'}</span>`).join('')}</span>`
+        ? `<span class="drawn-ops">${drawOps.map((o) => `<span class="drawn-op${qingZhangSet.has(o) ? ' act-qingzhang' : ` act-${o.type}`}">${drawOpLabel(o)}</span>`).join('')}</span>`
         : '';
       // 摸到的牌可点：出牌阶段选中后点「出牌」，或选中后点对应动作按钮（D-056）
       const chiList = humanActions.filter((a) => a.type === 'chi');
@@ -1531,6 +1539,41 @@ function render(state: GameState, events: GameEvent[]): void {
         }
       }
     }
+    // 清张（D-072）：做完即听牌的操作位于最高优先级——把用到的手牌角标统一换成「清张」，
+    // 取代吃 / 碰 / 扫 / 扫穿 / 开招 / 开舵；悬停高亮 token 与点牌动作映射保持不变。
+    const qzHiByCard = new Map<string, string[]>();
+    for (const a of humanActions) {
+      if (!qingZhangSet.has(a)) continue;
+      let ids: string[] = [];
+      let hi = '';
+      if (a.type === 'peng' && discardCard) {
+        ids = myPlayer.hand.filter((c) => sameFace(c, discardCard)).map((c) => c.id);
+        hi = 'peng';
+      } else if (a.type === 'chi' && a.cardIds && !declinedSelfChi) {
+        ids = a.cardIds.slice();
+        hi = `chi${chiEntryByAction.get(a) ?? chiActions.indexOf(a)}`;
+      } else if (a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') {
+        const trigger = state.phase === 'response' ? discardCard : drawnCard;
+        if (trigger) {
+          ids = myPlayer.hand
+            .filter((c) => c.id !== trigger.id && sameFace(c, trigger))
+            .map((c) => c.id);
+          hi = a.type;
+        }
+      } else if (a.type === 'discard' && a.cardId) {
+        ids = [a.cardId]; // 打出这张即清张（听牌）
+      }
+      for (const id of ids) {
+        const list = qzHiByCard.get(id) ?? [];
+        if (hi && !list.includes(hi)) list.push(hi);
+        qzHiByCard.set(id, list);
+      }
+    }
+    for (const [id, qzHi] of qzHiByCard) {
+      const old = marksByCard.get(id) ?? [];
+      const allHi = [...new Set([...old.flatMap((m) => m.hi), ...qzHi])];
+      marksByCard.set(id, [{ cls: 'qingzhang', label: '清张', hi: allHi }]);
+    }
   }
 
   // AI 推荐（D-036 / D-056 / D-067）：辅助开启时（默认开启），轮到玩家决策用 AI 策略算一个推荐动作，高亮其按钮与用到的手牌；
@@ -1596,8 +1639,9 @@ function render(state: GameState, events: GameEvent[]): void {
       const lockBadge = lockN
         ? `<span class="act-badges"><span class="act-badge act-lock">锁</span></span>`
         : '';
-      // AI 推荐：给推荐动作用到的手牌加「荐」角标与描边
-      const rec = recCardIds.includes(c.id);
+      // AI 推荐：给推荐动作用到的手牌加「荐」角标与描边；清张角标优先级更高，此时不再叠「荐」
+      const isQZCard = marks.some((m) => m.cls === 'qingzhang');
+      const rec = !isQZCard && recCardIds.includes(c.id);
       const recCls = rec ? ' rec-card' : '';
       const recBadge = rec ? '<span class="act-badges"><span class="act-badge act-rec">荐</span></span>' : '';
       return cardHTML(
@@ -1629,12 +1673,14 @@ function render(state: GameState, events: GameEvent[]): void {
     const sel = selId ? myPlayer.hand.find((c) => c.id === selId) : undefined;
     const keys = sel ? (meldActsByCard.get(sel.id) ?? []) : [];
     const names = [...new Set(keys.map(meldKeyLabel))];
+    // 清张提示（D-072）：有做完即听牌的操作时，提示优先看「清张」标记
+    const qzNote = qingZhangSet.size ? ' · 有清张（听牌）操作，优先点带「清张」标的牌/按钮' : '';
     if (isResponseTurn) {
       if (canHu) return '可以胡！点击「胡」';
       if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能过、不能吃，自动执行）…`;
-      if (sel && names.length) return `已选 ${cardLabel(sel)}：可${names.join(' / ')}，点击对应按钮`;
+      if (sel && names.length) return `已选 ${cardLabel(sel)}：可${names.join(' / ')}，点击对应按钮${qzNote}`;
       const res = [canPeng ? '碰' : '', canChi ? '吃' : ''].filter(Boolean).join(' / ');
-      if (res) return `可以${res}：点击对应按钮，或点「过」`;
+      if (res) return `可以${res}：点击对应按钮，或点「过」${qzNote}`;
       return '你无法响应：点击「过」继续';
     }
     // 出牌阶段（D-060）：摸牌后点击手牌直接打出；扫 / 扫穿 / 开舵自动执行
@@ -1642,9 +1688,9 @@ function render(state: GameState, events: GameEvent[]): void {
     if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能打牌，自动执行）…`;
     if (selfChiKey) {
       if (declinedSelfChi) return '已过（不吃）：点击一张手牌直接打出';
-      return '可以吃（可选）：点「吃」或点「过」不吃；也可直接点击一张手牌打出';
+      return '可以吃（可选）：点「吃」或点「过」不吃；也可直接点击一张手牌打出' + qzNote;
     }
-    return '点击一张手牌直接打出';
+    return '点击一张手牌直接打出' + qzNote;
   };
   const hintText = computeHint(null);
 
@@ -1654,7 +1700,20 @@ function render(state: GameState, events: GameEvent[]): void {
     if (chiIdx !== undefined) return recChiEntryIndex === chiIdx;
     return recAction.type === type;
   };
+  // 清张标记（D-072）：做完即听牌的动作标「清张」，优先级高于「荐」与其他操作名
+  const qzBtn = (type: Action['type'], chiIdx?: number): boolean => {
+    if (chiIdx !== undefined) {
+      const a = chiEntries.find((e) => e.index === chiIdx)?.action;
+      return !!a && qingZhangSet.has(a);
+    }
+    return humanActions.some((a) => a.type === type && qingZhangSet.has(a));
+  };
   const recTag = '<span class="rec-tag">荐</span>';
+  const qzTag = '<span class="rec-tag qz-tag">清张</span>';
+  const btnCls = (type: Action['type'], chiIdx?: number): string =>
+    `${recBtn(type, chiIdx) ? ' rec' : ''}${qzBtn(type, chiIdx) ? ' qz' : ''}`;
+  const btnTag = (type: Action['type'], chiIdx?: number): string =>
+    qzBtn(type, chiIdx) ? qzTag : (recBtn(type, chiIdx) ? recTag : '');
   let actionHTML = '';
   if (showActionBar) {
     actionHTML = '<div class="actions">';
@@ -1662,16 +1721,15 @@ function render(state: GameState, events: GameEvent[]): void {
     // 强制比：摸牌后的扫 / 扫穿 / 开舵，或响应时强制扫穿 / 开舵 / 开招（此时不提供碰）
     if (meldAction) {
       const t = meldAction.type;
-      actionHTML += `<button class="${recBtn(t) ? 'rec' : ''}" data-act="${t}" data-hi="${t}">${meldBtnLabel(meldAction)}${recBtn(t) ? recTag : ''}</button>`;
+      actionHTML += `<button class="${btnCls(t).trim()}" data-act="${t}" data-hi="${t}">${meldBtnLabel(meldAction)}${btnTag(t)}</button>`;
     }
-    if (canPeng) actionHTML += `<button class="${recBtn('peng') ? 'rec' : ''}" data-act="peng" data-hi="peng">碰${recBtn('peng') ? recTag : ''}</button>`;
+    if (canPeng) actionHTML += `<button class="${btnCls('peng').trim()}" data-act="peng" data-hi="peng">碰${btnTag('peng')}</button>`;
     if (canChi && !declinedSelfChi) {
       // 吃：按钮直接标出这组吃法用到的三张牌（如「吃·三四五」），多个吃法时由玩家点选后再确认；
       // 同一牌面组合只显示一个按钮（chiEntries 已按牌面去重）
       const multiChi = chiEntries.length > 1;
       chiEntries.forEach(({ index, face }) => {
-        const isRec = recBtn('chi', index);
-        actionHTML += `<button class="secondary chi-opt${isRec ? ' rec' : ''}" data-chi="${index}" data-hi="chi${index}">吃·${face}${isRec ? recTag : ''}</button>`;
+        actionHTML += `<button class="secondary chi-opt${btnCls('chi', index)}" data-chi="${index}" data-hi="chi${index}">吃·${face}${btnTag('chi', index)}</button>`;
       });
       if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
     }
@@ -1739,7 +1797,7 @@ function render(state: GameState, events: GameEvent[]): void {
           <button class="next-round-btn" id="next-round-btn" type="button" title="直接开始下一局：当前这局不结算，重新抽牌定庄接着打">下一局</button>
           <button class="audio-toggle${audio.musicEnabled ? ' on' : ' off'}" data-audio="music" type="button" title="背景音乐：${audio.musicEnabled ? '开' : '关'}（点击切换）">音乐</button>
           <button class="audio-toggle${audio.sfxEnabled ? ' on' : ' off'}" data-audio="sfx" type="button" title="打牌音效：${audio.sfxEnabled ? '开' : '关'}（点击切换）">音效</button>
-          <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="辅助：默认开启，显示 AI 推荐（荐标，出牌优先臭张以降低点炮）并按比自动整理手牌；点击可关闭（关闭后手牌按牌面平铺）">辅助 ${aiHintOn ? '开' : '关'}</button>
+          <button class="ai-hint-toggle${aiHintOn ? ' on' : ''}" id="ai-hint-toggle" type="button" title="辅助：默认开启，显示 AI 推荐（清张优先、出牌优先臭张以降低点炮）并按比自动整理手牌；点击可关闭（关闭后手牌按牌面平铺）">辅助 ${aiHintOn ? '开' : '关'}</button>
           <button class="bug-report-btn" id="bug-report-btn" type="button" title="一键提交 Bug：自动附上本局日志、三家手牌与牌桌状态">报Bug</button>
           <a class="feedback-btn" href="${ISSUE_CHOOSE_URL}" target="_blank" rel="noopener noreferrer" title="到 GitHub 提建议">反馈</a>
         </div>
@@ -2195,4 +2253,58 @@ function bootIssue9Repro(): boolean {
   return true;
 }
 
-if (!bootIssue9Repro()) showSetup();
+// 本地复现清张标记（仅开发环境）：
+// - ?repro=qingzhang：上家打出小六，吃四五六后打上八即听牌 → 吃按钮与手牌标「清张」
+// - ?repro=qingzhang-discard：摸到多余的上四，打掉即听牌 → 该手牌标「清张」
+function bootQingZhangRepro(): boolean {
+  if (!import.meta.env.DEV) return false;
+  const mode = new URLSearchParams(location.search).get('repro');
+  if (mode !== 'qingzhang' && mode !== 'qingzhang-discard') return false;
+  const mk = (cs: 'lower' | 'upper', rank: number, n: number): Card => ({
+    id: `${cs === 'upper' ? 'U' : 'L'}${rank}-${n}`,
+    case: cs, rank: rank as Card['rank'],
+    color: rank === 2 || rank === 7 || rank === 10 ? 'red' : 'black',
+  });
+  const target = mk('lower', 6, 3);
+  const junk = mk('upper', 4, 1);
+  const tenpai = [
+    mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3), mk('upper', 5, 4),
+    mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
+    mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
+    mk('lower', 2, 2), mk('lower', 7, 1), mk('lower', 10, 1),
+    mk('upper', 2, 2), mk('upper', 7, 1), mk('upper', 10, 1),
+    mk('lower', 9, 1), mk('lower', 9, 2),
+    mk('upper', 8, 1), mk('upper', 9, 2),
+  ];
+  const hand = mode === 'qingzhang-discard'
+    ? sortHand([...tenpai, junk])
+    : sortHand([
+        ...tenpai.slice(0, 15),
+        mk('lower', 4, 1), mk('lower', 5, 1),
+        mk('lower', 8, 1), mk('lower', 9, 1), mk('upper', 8, 2),
+      ]);
+  const cfg = { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none' as const, selfDrawMode: 'plus-one' as const };
+  const s0 = createGame(cfg, { fixedDealer: 0 });
+  const used = new Set<string>([...hand.map((c) => c.id), target.id]);
+  game = new LocalGame(cfg, 'normal');
+  game.onChange(render);
+  game.state = {
+    ...s0,
+    phase: mode === 'qingzhang-discard' ? 'discard' : 'response',
+    currentSeat: mode === 'qingzhang-discard' ? 0 : 2,
+    players: s0.players.map((p) => p.seat === 0
+      ? { ...p, hand }
+      : { ...p, hand: [mk('upper', 9, 10 + p.seat)] }),
+    wall: s0.wall.filter((c) => !used.has(c.id)),
+    lastDraw: mode === 'qingzhang-discard' ? { seat: 0, card: junk } : undefined,
+    lastDiscard: mode === 'qingzhang-discard' ? undefined : { seat: 2, card: target },
+    discards: mode === 'qingzhang-discard' ? [] : [{ seat: 2, card: target }],
+    round: 2,
+  };
+  tutorial = null;
+  pendingReveal = false;
+  render(game.state, []);
+  return true;
+}
+
+if (!bootIssue9Repro() && !bootQingZhangRepro()) showSetup();

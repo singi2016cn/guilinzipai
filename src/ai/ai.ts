@@ -537,6 +537,39 @@ function betterEval(a: HandEval, b: HandEval): boolean {
   return false;
 }
 
+// ===== 清张（D-072）=====
+// 「清张」：做完这次操作后手牌进入听牌状态——再补一张即可成胡且油数达到起胡线。
+// （对应 analyzeHand：feasible && missing === 1。）
+// 清张标记优先于吃 / 碰 / 扫 / 扫穿 / 开招 / 开舵等其他操作标记；
+// 胡牌仍永远最高优先（能胡直接胡，不必先标清张）。
+export function isQingZhangEval(ev: HandEval): boolean {
+  return ev.feasible && ev.missing === 1;
+}
+
+const QINGZHANG_TYPES = new Set<Action['type']>([
+  'chi', 'peng', 'kan', 'saochuan', 'kaiduo', 'discard',
+]);
+
+export function isQingZhangAction(state: GameState, seat: number, action: Action): boolean {
+  if (!QINGZHANG_TYPES.has(action.type)) return false;
+  return isQingZhangEval(evaluateAction(state, seat, action));
+}
+
+// 批量识别一组动作里的清张动作（同一对象身份返回 Set，便于界面按动作查表）
+export function qingZhangActionSet(state: GameState, seat: number, actions: Action[]): Set<Action> {
+  const set = new Set<Action>();
+  for (const a of actions) if (isQingZhangAction(state, seat, a)) set.add(a);
+  return set;
+}
+
+// 清张优先于其他动作：先比是否清张，再按最短胡牌 / 油数 / 可补张数比较
+function betterActionEval(a: HandEval, b: HandEval): boolean {
+  const qa = isQingZhangEval(a);
+  const qb = isQingZhangEval(b);
+  if (qa !== qb) return qa;
+  return betterEval(a, b);
+}
+
 // 执行一个动作后，按我方手牌的最短胡牌距离评估
 function evaluateAction(state: GameState, seat: number, action: Action): HandEval {
   // 过牌：手牌不变，直接按回合间手牌评估（不应用 applyAction，避免提前摸到下一张牌偷看牌墙）
@@ -591,6 +624,17 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
     if (kai) return kai;
     const forced = legal.filter((a) => a.type === 'peng');
     if (difficulty === 'easy') {
+      // 能清张（做完即听牌）的操作优先于吃 / 碰 / 过（D-072），简单难度也一样抓得住
+      const qzList = legal.filter((a) => a.type !== 'pass' && isQingZhangAction(state, seat, a));
+      if (qzList.length) {
+        let bestQz = qzList[0];
+        let bestQzEval = evaluateAction(state, seat, bestQz);
+        for (const a of qzList.slice(1)) {
+          const ev = evaluateAction(state, seat, a);
+          if (betterEval(ev, bestQzEval)) { bestQz = a; bestQzEval = ev; }
+        }
+        return bestQz;
+      }
       // 简单 AI 偶尔吃碰（走确定性随机，便于同 seed 回放）
       if (forced.length && stateRandom(state) < 0.5) return forced[0];
       return legal.find((a) => a.type === 'pass')!;
@@ -603,7 +647,7 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
     for (const action of legal) {
       if (action === passAction) continue;
       const ev = evaluateAction(state, seat, action);
-      if (!best || !bestEval || betterEval(ev, bestEval)) {
+      if (!best || !bestEval || betterActionEval(ev, bestEval)) {
         best = action;
         bestEval = ev;
       }
@@ -650,12 +694,12 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
       if (safeStale.length) bestDiscard = pickDiscard(safeStale, hand, drawn, difficulty);
     }
 
-    // 自摸吃是可选的：也纳入最短胡评估（只在严格更优时吃）
+    // 自摸吃是可选的：也纳入最短胡评估（清张优先，其次严格更优才吃）
     let bestAction: Action = bestDiscard;
     let bestEval: HandEval = baseEval;
     for (const chi of legal.filter((a) => a.type === 'chi')) {
       const ev = evaluateAction(state, seat, chi);
-      if (betterEval(ev, bestEval)) {
+      if (betterActionEval(ev, bestEval)) {
         bestAction = chi;
         bestEval = ev;
       }
