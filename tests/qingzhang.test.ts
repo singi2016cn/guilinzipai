@@ -24,13 +24,17 @@ function craft(hand: Card[], opts: {
     ...hand.map((c) => c.id),
     ...(opts.lastDiscard ? [opts.lastDiscard.card.id] : []),
   ]);
+  // D-074：摸到的牌绝不入手牌
+  const ownHand = opts.lastDraw?.seat === 0
+    ? hand.filter((c) => c.id !== opts.lastDraw!.card.id)
+    : hand;
   return {
     ...base,
     phase: opts.phase ?? 'discard',
     currentSeat: 0,
     players: [0, 1, 2].map((seat) => ({
       seat,
-      hand: sortHand(seat === 0 ? hand : [mk('upper', 9, 10 + seat)]),
+      hand: sortHand(seat === 0 ? ownHand : [mk('upper', 9, 10 + seat)]),
       melds: seat === 0 ? (opts.melds ?? []) : [],
       online: true,
       isHost: seat === 0,
@@ -85,7 +89,8 @@ describe('清张标记与优先级（D-072）', () => {
   it('打牌清张：打出多余牌进入听牌才是清张操作，拆散听牌结构不是', () => {
     const junk = mk('upper', 4, 1);
     const hand = [...tenpaiHand(), junk];
-    const state = craft(hand, { lastDraw: { seat: 0, card: junk } });
+    // D-074：打手牌发生在吃 / 碰等动作之后（discard 阶段无摸牌）
+    const state = craft(hand);
     const actions = legalActions(state, 0);
     const good = actions.find((a) => a.type === 'discard' && a.cardId === junk.id)!;
     const bad = actions.find((a) => a.type === 'discard' && a.cardId === mk('lower', 1, 1).id)!;

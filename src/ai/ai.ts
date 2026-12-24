@@ -110,6 +110,7 @@ function visibleCounts(state: GameState, seat: number): number[] {
   me.melds.forEach((m) => m.cards.forEach(add));
   for (const d of state.discards) add(d.card);
   if (state.lastDiscard) add(state.lastDiscard.card);
+  if (state.lastDraw) add(state.lastDraw.card); // 摸到的牌亮在摸牌区，公开可见（D-074）
   for (const p of state.players) {
     if (p.seat === seat) continue;
     for (const m of p.melds) if (!m.concealed) m.cards.forEach(add);
@@ -583,7 +584,7 @@ function evaluateAction(state: GameState, seat: number, action: Action): HandEva
   const player = st.players[seat];
   // 行动后若立刻轮到自己出牌（还没弃牌，例如吃 / 碰 / 自摸吃）按出牌阶段评估；
   // 否则（重舵免打跳到下家）按回合间评估
-  const offset: 0 | 1 = st.phase === 'discard' && st.currentSeat === seat ? 0 : 1;
+  const offset: 0 | 1 = st.phase === 'discard' && st.currentSeat === seat && !st.lastDraw ? 0 : 1;
   return analyzeHand(player.hand, player.melds, st.config, visibleCounts(st, seat), offset);
 }
 
@@ -616,6 +617,34 @@ export function chooseAction(state: GameState, seat: number, difficulty: Difficu
   // 胡牌永远优先
   const hu = legal.find((a) => a.type === 'hu');
   if (hu) return hu;
+
+  // 摸牌决策（D-074）：不胡不扫时唯一合法动作就是亮牌给其他家
+  if (state.phase === 'discard' && state.lastDraw?.seat === seat) {
+    return legal[0];
+  }
+
+  // 摸牌亮出后的响应：开招强制；碰与过按清张 / 最短胡牌评估取舍
+  if (state.phase === 'draw-response') {
+    const kai = legal.find((a) => a.type === 'kaiduo');
+    if (kai) return kai;
+    const passAction = legal.find((a) => a.type === 'pass')!;
+    const peng = legal.find((a) => a.type === 'peng');
+    if (!peng) return passAction;
+    return betterActionEval(evaluateAction(state, seat, peng), evaluateAction(state, seat, passAction))
+      ? peng : passAction;
+  }
+
+  // 其他家都不要，摸牌者最后决定吃不吃；不吃则直接弃掉摸到的牌（D-074）
+  if (state.phase === 'draw-claim') {
+    const discard = legal.find((a) => a.type === 'discard')!;
+    let bestAction: Action = discard;
+    let bestEval = evaluateAction(state, seat, discard);
+    for (const chi of legal.filter((a) => a.type === 'chi')) {
+      const ev = evaluateAction(state, seat, chi);
+      if (betterActionEval(ev, bestEval)) { bestAction = chi; bestEval = ev; }
+    }
+    return bestAction;
+  }
 
   // 响应阶段
   if (state.phase === 'response') {

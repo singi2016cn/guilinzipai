@@ -532,6 +532,23 @@ body {
   cursor: not-allowed;
 }
 .act-badge.act-lock { --mark: #8aa0ff; color: #101a33; }
+/* 能胡时手牌排成胡牌形态（D-075）：整手按胡型分组展示，胡牌张金框高亮（与结算页「胡」一致） */
+.my-hand .hand-group.win-shape {
+  outline: 1.5px dashed rgba(245, 197, 66, .45);
+  outline-offset: 3px;
+  border-radius: 10px;
+  padding: 4px 6px;
+}
+.my-hand .card.win-tile {
+  border-color: #d9a514; background: #fff7d6;
+  box-shadow: 0 0 0 2px var(--gold), 0 0 10px rgba(232, 193, 90, .85);
+}
+.my-hand .card.win-tile::after {
+  content: '胡'; position: absolute; top: -4px; right: -6px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: #d9a514; color: #fff; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center;
+  font-family: sans-serif; text-shadow: none; z-index: 2;
+}
 /* AI 推荐（D-036）：推荐动作用到的手牌加金色虚线描边 + 「荐」角标；与比角标可共存 */
 .card.rec-card {
   border-color: var(--gold, #ffd76a);

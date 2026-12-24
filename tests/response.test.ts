@@ -37,13 +37,18 @@ function craft(hands: Card[][], opts: CraftOpts = {}): GameState {
   (opts.discards ?? []).forEach((d) => used.add(d.card.id));
   if (opts.lastDraw) used.add(opts.lastDraw.card.id);
   if (opts.lastDiscard) used.add(opts.lastDiscard.card.id);
+  // D-074：摸到的牌绝不入手牌
+  const handsNoDraw = opts.lastDraw
+    ? hands.map((h, seat) => seat === opts.lastDraw!.seat
+      ? h.filter((c) => c.id !== opts.lastDraw!.card.id) : h)
+    : hands;
   return {
     ...base,
     phase: opts.phase ?? 'discard',
     currentSeat: opts.currentSeat ?? 0,
     players: [0, 1, 2].map((seat) => ({
       seat,
-      hand: sortHand(hands[seat] ?? []),
+      hand: sortHand(handsNoDraw[seat] ?? []),
       melds: opts.melds?.[seat] ?? [],
       online: true,
       isHost: seat === 0,
@@ -90,10 +95,10 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     expect(legalActions(state, 0).map((a) => a.type)).toEqual(['hu']);
   });
 
-  it('没有任何人能响应时，出牌直接由下家摸牌，弃牌留在出牌区', () => {
+  it('不吃直接弃掉摸到的牌：无人响应时由下家摸牌，弃牌留在出牌区', () => {
     const disc = mk('lower', 9, 4);
     const state = craft([[disc, ...loose(0)], loose(1), loose(2)], {
-      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc },
+      phase: 'draw-claim', currentSeat: 0, lastDraw: { seat: 0, card: disc },
     });
     const r = applyAction(state, { type: 'discard', seat: 0, cardId: disc.id });
     expect(r.error).toBeUndefined();
@@ -102,7 +107,9 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     expect(r.state.lastDiscard).toBeUndefined();
     expect(r.state.discards.map((d) => d.card.id)).toEqual([disc.id]);
     expect(r.state.lastDraw?.seat).toBe(1);
-    expect(r.state.players[1].hand).toHaveLength(7); // 原有 6 张 + 摸到 1 张
+    expect(r.state.players[0].hand).toHaveLength(6); // 摸到的牌从未入手牌
+    expect(r.state.players[1].hand).toHaveLength(6); // D-074：下家摸到的牌也不入手牌，在 lastDraw
+    expect(r.state.lastDraw?.card.id).toBeDefined();
     expect(r.state.passedSeats).toEqual([]);
     expect(r.events.map((e) => e.type)).toEqual(['discard', 'draw']);
   });
@@ -155,59 +162,65 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     expect(p1.events.map((e) => e.type)).toEqual(['pass', 'draw']);
   });
 
-  it('别人要碰时先给别人碰：下家能吃、对家要碰 → 对家碰走，下家没吃到', () => {
+  it('摸到牌亮出时：对家能碰则碰走，下家不能吃别人摸到的牌（D-074）', () => {
     const disc = mk('lower', 5, 8);
-    // 玩家 0 打出小五；下家 1 有小六小七可吃；对家 2 有一对小五要碰
+    // 玩家 0 摸到小五不扫 → 亮牌；下家 1 有小六小七（摸牌亮出时别家不能吃）；对家 2 有一对小五要碰
     const state = craft(
       [
-        [disc, ...loose(0)],
+        [...loose(0)],
         [mk('lower', 6, 1), mk('lower', 7, 1), ...loose(1)],
         [mk('lower', 5, 1), mk('lower', 5, 2), ...loose(2)],
       ],
       { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
     );
     const g = localWith(state);
-    g.submit({ type: 'discard', seat: 0, cardId: disc.id });
-    expect(g.state.players[2].melds).toHaveLength(1);
-    expect(g.state.players[2].melds[0].type).toBe('peng');
-    expect(g.state.players[2].melds[0].cards.some((c) => c.id === disc.id)).toBe(true);
-    expect(g.state.players[1].melds).toHaveLength(0);
+    g.submit({ type: 'reveal', seat: 0, cardId: disc.id }, false);
+    expect(g.state.phase).toBe('draw-response');
+    expect(legalActions(g.state, 1).some((a) => a.type === 'chi')).toBe(false);
+    const peng = legalActions(g.state, 2).find((a) => a.type === 'peng')!;
+    const r = applyAction(g.state, peng);
+    expect(r.state.players[2].melds).toHaveLength(1);
+    expect(r.state.players[2].melds[0].type).toBe('peng');
+    expect(r.state.players[2].melds[0].cards.some((c) => c.id === disc.id)).toBe(true);
+    expect(r.state.players[1].melds).toHaveLength(0);
   });
 
-  it('没人要碰时，下家才能吃（电脑下家吃成特殊比）', () => {
+  it('其他家都不要时，摸牌者自己可吃成特殊比（D-074）', () => {
     const disc = mk('lower', 2, 8);
-    // 玩家 0 打出小二；下家 1 有小一、小三可吃成一二三；对家 2 没牌可吃碰
+    // 玩家 0 摸到小二 + 手里小一小三 → 可吃成一二三
     const state = craft(
       [
-        [disc, ...loose(0)],
-        [mk('lower', 1, 1), mk('lower', 3, 1), ...loose(1)],
-        loose(2),
+        [mk('lower', 1, 1), mk('lower', 3, 1), ...loose(0)],
+        loose(1), loose(2),
       ],
-      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
+      { phase: 'draw-claim', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
     );
-    const g = localWith(state);
-    g.submit({ type: 'discard', seat: 0, cardId: disc.id });
-    expect(g.state.players[1].melds).toHaveLength(1);
-    expect(g.state.players[1].melds[0].type).toBe('one-two-three');
-    expect(g.state.players[1].melds[0].cards.some((c) => c.id === disc.id)).toBe(true);
-    expect(g.state.players[2].melds).toHaveLength(0);
+    const chi = legalActions(state, 0).find((a) => a.type === 'chi')!;
+    expect(chi).toBeDefined();
+    const r = applyAction(state, chi);
+    expect(r.error).toBeUndefined();
+    expect(r.state.players[0].melds).toHaveLength(1);
+    expect(r.state.players[0].melds[0].type).toBe('one-two-three');
+    expect(r.state.players[0].melds[0].cards.some((c) => c.id === disc.id)).toBe(true);
   });
 
-  it('电脑下家过牌不会吞掉对家的碰', () => {
+  it('摸牌亮出后下家过牌不会吞掉对家的碰', () => {
     const disc = mk('lower', 5, 8);
-    // 玩家 0 打出小五；下家 1 没牌可吃碰（只默默过牌）；对家 2 有一对小五要碰
+    // 玩家 0 摸到小五亮出；下家 1 过牌；对家 2 有一对小五要碰
     const state = craft(
       [
-        [disc, ...loose(0)],
+        [...loose(0)],
         loose(1),
         [mk('lower', 5, 1), mk('lower', 5, 2), ...loose(2)],
       ],
-      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
+      { phase: 'draw-response', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
     );
-    const g = localWith(state);
-    g.submit({ type: 'discard', seat: 0, cardId: disc.id });
-    expect(g.state.players[2].melds).toHaveLength(1);
-    expect(g.state.players[2].melds[0].type).toBe('peng');
+    const p1 = applyAction(state, { type: 'pass', seat: 1 });
+    expect(p1.state.phase).toBe('draw-response');
+    const peng = legalActions(p1.state, 2).find((a) => a.type === 'peng')!;
+    const r = applyAction(p1.state, peng);
+    expect(r.state.players[2].melds).toHaveLength(1);
+    expect(r.state.players[2].melds[0].type).toBe('peng');
   });
 
   it('电脑出牌后玩家真的能拿到响应机会：别家先过，玩家仍可碰', () => {
@@ -285,7 +298,7 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     const seven = mk('lower', 7, 1);
     const nine = mk('lower', 9, 1);
     const state = craft([[seven, nine, ...loose(0)], loose(1), loose(2)], {
-      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: eight },
+      phase: 'draw-claim', currentSeat: 0, lastDraw: { seat: 0, card: eight },
     });
     const acts = legalActions(state, 0);
     const chi = acts.find((a) => a.type === 'chi');
@@ -318,8 +331,11 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     const eight = mk('lower', 8, 9);
     const seven = mk('lower', 7, 1);
     const nine = mk('lower', 9, 1);
-    const state = craft([[seven, nine, ...loose(0)], loose(1), loose(2)], {
-      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: eight },
+    // 其余家手牌避免与 l8 成大小搭 / 碰（不要 u8、l8），保证弃牌后无人响应
+    const others1 = [mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 6, 1), mk('upper', 6, 2), mk('upper', 10, 1), mk('upper', 10, 2)];
+    const others2 = [mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 3, 1), mk('upper', 3, 2), mk('upper', 4, 1), mk('upper', 4, 2)];
+    const state = craft([[seven, nine, ...loose(0)], others1, others2], {
+      phase: 'draw-claim', currentSeat: 0, lastDraw: { seat: 0, card: eight },
     });
     const acts = legalActions(state, 0);
     expect(acts.some((a) => a.type === 'chi')).toBe(true);
@@ -341,7 +357,7 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
     const seven = mk('lower', 7, 1), nine = mk('lower', 9, 1);
     const state = craft(
       [[seven, nine, another8, big8a, big8b, ...loose(0)], loose(1), loose(2)],
-      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: eight } },
+      { phase: 'draw-claim', currentSeat: 0, lastDraw: { seat: 0, card: eight } },
     );
     const chi = legalActions(state, 0).find((a) => a.type === 'chi')!;
     expect(chi).toBeDefined();
@@ -361,17 +377,19 @@ describe('出牌后的响应窗口（过牌 / 碰吃优先级）', () => {
 // D-050：界面按节奏逐手播放 AI，不用一口气跳到玩家出牌；这里验证步进接口
 describe('AI 逐手推进（stepAI）', () => {
   it('submit(action, false) 只走玩家这一手；stepAI 每次只推进一步，直到轮到自己', () => {
-    const disc = mk('lower', 7, 9);
-    const state = craft([[disc, ...loose(0)], loose(1), loose(2)], {
-      phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc },
-    });
+    const disc = mk('lower', 5, 9);
+    // 座位 1 有一对小五：玩家亮出摸到的 l5-9 后，AI 会碰 → 打牌 → 继续推进直到轮到玩家
+    const state = craft(
+      [loose(0), [mk('lower', 5, 1), mk('lower', 5, 2), ...loose(1)], loose(2)],
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
+    );
     const g = localWith(state);
-    g.submit({ type: 'discard', seat: 0, cardId: disc.id }, false);
+    g.submit({ type: 'reveal', seat: 0, cardId: disc.id }, false);
     // 只记了玩家这一手，电脑一步都还没走
     expect(g.state.log).toHaveLength(1);
 
     let steps = 0;
-    while (steps < 50 && g.stepAI()) steps++;
+    while (steps < 80 && g.stepAI()) steps++;
     expect(steps).toBeGreaterThan(0);
     // 每一步恰好一条动作记录，推完停在轮到自己（或等自己响应）
     expect(g.state.log).toHaveLength(1 + steps);

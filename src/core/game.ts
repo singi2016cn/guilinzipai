@@ -171,11 +171,9 @@ function drawOne(state: GameState): ApplyResult {
   }
   const wall = state.wall.slice();
   const card = wall.shift()!;
-  const players = state.players.map((p) =>
-    p.seat === state.currentSeat ? { ...p, hand: sortHand([...p.hand, card]) } : p,
-  );
+  // 桂林规则（D-074）：除起手发牌外，摸到的牌绝不入手牌，单独放在摸牌区等待后续处理
   return {
-    state: { ...state, players, wall, phase: 'discard', lastDraw: { seat: state.currentSeat, card }, rngState: state.rngState },
+    state: { ...state, wall, phase: 'discard', lastDraw: { seat: state.currentSeat, card }, rngState: state.rngState },
     events: [{ type: 'draw', seat: state.currentSeat, text: '摸牌' }],
   };
 }
@@ -253,8 +251,8 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
         : { type: 'kaiduo', seat, cardId: drawn.id, fromPeng: true };
     }
   }
-  // 手里已有三张以上同牌：这一组不能拆开，只能整组成比（D-030）
-  const groups = [...lockedSameGroups(player.hand).values()];
+  // 摸到的牌不入手牌（D-074）：与手牌合算同牌组，判断本次摸牌是否补足扫 / 扫穿
+  const groups = [...lockedSameGroups(drawn ? sortHand([...player.hand, drawn]) : player.hand).values()];
   if (drawn) {
     // 本次摸到的牌补足了这一组：立刻成比（摸到第四张 → 扫穿，摸到第三张 → 坎）
     for (const arr of groups) {
@@ -264,7 +262,7 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
     }
   }
   // 手上已经有三张同牌：整组成坎（不能拆开）
-  for (const arr of groups) {
+  for (const arr of lockedSameGroups(player.hand).values()) {
     if (arr.length === 3) return { type: 'kan', seat, cardId: arr[0].id };
   }
   // 起手带来的四张同牌留在手上（不自动扫穿），可以一直拿着；
@@ -285,6 +283,10 @@ function applySelfMeld(
   action: Action,
   target: Card,
 ): { hand: Card[]; melds: Meld[]; meld: Meld; consumed?: Meld } {
+  // D-074：摸到的牌不入手牌，成比时临时并入计算，再从手牌中扣除用到的张
+  const pool = player.hand.some((c) => c.id === target.id)
+    ? player.hand
+    : sortHand([...player.hand, target]);
   const type = (action.type === 'saochuan' || action.type === 'kaiduo' ? action.type : 'kan') as Meld['type'];
   const count = type === 'saochuan' || type === 'kaiduo' ? 4 : 3;
   const consumed = sameFaceMeld(player.melds, target);
@@ -298,7 +300,7 @@ function applySelfMeld(
     }
     : {
       type,
-      cards: player.hand.filter((c) => sameCard(c, target)).slice(0, count),
+      cards: pool.filter((c) => sameCard(c, target)).slice(0, count),
       concealed: type !== 'kaiduo',
       claimedId: target.id,
     };
@@ -312,8 +314,8 @@ function applySelfMeld(
 }
 
 // 试算强制比并入后的玩家手牌，用于判断能否「不开舵直接胡」（D-047）
-function previewSelfMeld(player: PlayerState, forced: Action): PlayerState | null {
-  const target = player.hand.find((c) => c.id === forced.cardId);
+function previewSelfMeld(player: PlayerState, forced: Action, drawn?: Card): PlayerState | null {
+  const target = player.hand.find((c) => c.id === forced.cardId) ?? drawn;
   if (!target) return null;
   const next = applySelfMeld(player, forced, target);
   return { ...player, hand: next.hand, melds: next.melds };
@@ -323,6 +325,61 @@ export function legalActions(state: GameState, seat: number): Action[] {
   const player = state.players[seat];
   if (!player) return [];
 
+  // 摸牌决策（D-074）：摸到的牌单独放在 lastDraw，绝不入手牌。
+  // 第一看自己能不能胡 / 扫（坎 / 扫穿 / 开舵）；不扫则亮牌给其他玩家碰 / 开招 / 胡。
+  if (state.phase === 'discard' && state.lastDraw?.seat === seat) {
+    const drawn = state.lastDraw.card;
+    const withDrawn = sortHand([...player.hand, drawn]);
+    // 有胡必胡，胡优先于强制扫（D-047）：不入手牌 ≠ 不能胡牌
+    if (checkWin({ ...player, hand: withDrawn }, state.config).canWin) {
+      return [{ type: 'hu', seat, cardId: drawn.id }];
+    }
+    const forced = forcedMeldAction(state, seat);
+    if (forced) {
+      const preview = previewSelfMeld(player, forced, drawn);
+      if (preview && checkWin(preview, state.config).canWin) {
+        return [{ type: 'hu', seat, cardId: drawn.id }];
+      }
+      return [forced];
+    }
+    return [{ type: 'reveal', seat, cardId: drawn.id }];
+  }
+
+  // 摸牌亮出后，其他玩家可胡（按自摸结算）/ 开招 / 碰 / 过（D-074）
+  if (state.phase === 'draw-response' && state.lastDraw) {
+    const target = state.lastDraw.card;
+    if (seat === state.lastDraw.seat || (state.passedSeats ?? []).includes(seat)) return [];
+    const withTarget = sortHand([...player.hand, target]);
+    if (checkWin({ ...player, hand: withTarget }, state.config).canWin) {
+      return [{ type: 'hu', seat, cardId: target.id }];
+    }
+    const sameAll = matchingInHand(player.hand, target);
+    // 手里已有三张同牌 + 别人摸出第四张 → 必须开招
+    if (sameAll.length >= 3) {
+      return [{ type: 'kaiduo', seat, cardId: target.id, fromPeng: false }];
+    }
+    const actions: Action[] = [];
+    if (sameAll.length >= 2) actions.push({ type: 'peng', seat, cardId: target.id });
+    actions.push({ type: 'pass', seat });
+    return actions;
+  }
+
+  // 其他家都不要，最后轮到摸牌者自己：可吃，不吃则直接弃掉摸到的牌（D-074）
+  if (state.phase === 'draw-claim' && state.lastDraw?.seat === seat) {
+    const drawn = state.lastDraw.card;
+    const actions: Action[] = [];
+    for (const m of chiOptions(player.hand, drawn)) {
+      actions.push({
+        type: 'chi', seat, cardId: drawn.id,
+        cardIds: m.cards.filter((c) => c.id !== drawn.id).map((c) => c.id),
+        meldType: m.type,
+      });
+    }
+    actions.push({ type: 'discard', seat, cardId: drawn.id });
+    return actions;
+  }
+
+  // 吃 / 碰 / 扫 / 开招之后，由做动作的人从手牌打出一张
   if (state.phase === 'discard') {
     if (state.currentSeat !== seat) return [];
     // 手牌全部成比（手里一张牌都没有了）：无 4 张比时 7 组三张比全成比即可胡（D-066）；
@@ -331,39 +388,22 @@ export function legalActions(state: GameState, seat: number): Action[] {
       if (checkWin(player, state.config).canWin) return [{ type: 'hu', seat, cardId: '' }];
       return [{ type: 'draw', seat }];
     }
-    const actions: Action[] = [];
-    const drawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
-    // 有胡必胡，且胡优先于强制比（D-047）：手牌本身已成胡时只给「胡」，
-    // 不会因为刚摸到的牌能扫 / 开舵就被拖去开舵，更不能只给打牌。
     if (checkWin(player, state.config).canWin) {
-      return [{ type: 'hu', seat, cardId: drawn?.id ?? '' }];
+      return [{ type: 'hu', seat, cardId: '' }];
     }
-    // 强制动作：扫 / 扫穿 / 开舵 —— 能做就必须做，不能打牌
-    const forced = forcedMeldAction(state, seat);
-    if (forced) {
-      // 摸到的牌本来要成强制比，但把这组比并进去之后手牌正好成胡：
-      // 可以不开舵直接胡，油数照算（原来的比照样计入油数，D-047）
-      const preview = previewSelfMeld(player, forced);
-      if (preview && checkWin(preview, state.config).canWin) {
-        return [{ type: 'hu', seat, cardId: drawn?.id ?? '' }];
-      }
-      return [forced];
+    // 手上已有三张同牌：整组成坎（不能拆开，D-030）；只剩锁住的同牌组时整组成扫穿
+    for (const arr of lockedSameGroups(player.hand).values()) {
+      if (arr.length === 3) return [{ type: 'kan', seat, cardId: arr[0].id }];
     }
-    // 自摸吃（问题 #2）：自己刚摸到的牌 + 手里另外两张能成顺子 / 一二三 / 二七十 / 大小搭时，
-    // 可以把这三张亮成比（与吃上家弃牌用同一套 chiOptions，只是牌来自自己的摸牌）。
-    // 吃是可选动作，与打牌并存：玩家可选择吃不打，也可选择打牌不吃。
-    if (drawn) {
-      const others = player.hand.filter((c) => c.id !== drawn.id);
-      for (const m of chiOptions(others, drawn)) {
-        actions.push({
-          type: 'chi', seat, cardId: drawn.id,
-          cardIds: m.cards.filter((c) => c.id !== drawn.id).map((c) => c.id),
-          meldType: m.type,
-        });
+    const handLocked = lockedCardIds(player.hand);
+    if (player.hand.length > 0 && player.hand.every((c) => handLocked.has(c.id))) {
+      for (const arr of lockedSameGroups(player.hand).values()) {
+        if (arr.length >= 4) return [{ type: 'saochuan', seat, cardId: arr[0].id }];
       }
     }
     // 打牌：同牌 ≥3 张的组不可拆开（D-030），这一组不能单独打出去
     const locked = lockedCardIds(player.hand);
+    const actions: Action[] = [];
     for (const card of player.hand) {
       if (locked.has(card.id)) continue;
       actions.push({ type: 'discard', seat, cardId: card.id });
@@ -450,6 +490,7 @@ function commitClaim(
     players,
     discards: state.discards.filter((d) => d.card.id !== action.cardId),
     lastDiscard: undefined,
+    lastDraw: undefined,
     phase: 'discard',
     currentSeat: action.seat,
     pendingResponses: [],
@@ -491,6 +532,20 @@ function advanceIfResponseOver(state: GameState): ApplyResult | null {
   });
 }
 
+// 摸牌亮出后的响应是否已经结束：所有其他家都无胡 / 开招 / 碰（或已表态过）→
+// 回到摸牌者自己的「吃 / 直接弃掉摸到的牌」阶段（D-074）
+function advanceIfDrawResponseOver(state: GameState): ApplyResult | null {
+  if (state.phase !== 'draw-response' || !state.lastDraw) return null;
+  const passed = state.passedSeats ?? [];
+  const stillCanClaim = state.players.some(
+    (p) => p.seat !== state.lastDraw!.seat
+      && !passed.includes(p.seat)
+      && legalActions(state, p.seat).some((a) => a.type !== 'pass'),
+  );
+  if (stillCanClaim) return null;
+  return { state: { ...state, phase: 'draw-claim', passedSeats: [] }, events: [] };
+}
+
 // 重舵免弃牌（D-037）：比动作后若形成重舵，跳过打牌，直接由该玩家的下家摸牌。
 // 在「比动作已完成、本应进入 discard」的状态上调用；返回推进后的结果。
 function skipToNextDraw(state: GameState, seat: number): ApplyResult {
@@ -506,19 +561,35 @@ function skipToNextDraw(state: GameState, seat: number): ApplyResult {
 
 function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'discard'): ApplyResult {
   const player = state.players[winner];
-  // 响应阶段胡牌（点炮 / 胡别人刚摸出并打出的牌）：胡牌张不在胡家手里，需并入手牌后再判定与计分；
-  // 自己摸牌后成胡时手牌已含摸到的牌
+  // 胡牌张不在胡家手里时（响应别人弃牌 / 胡摸到的亮牌），临时并入手牌做胡型与油数判定；
+  // D-074：摸到的牌本身不进 hand，但在胡牌判定里作为第 21 张牌参与
   const discardCard = state.lastDiscard?.card;
+  const drawCard = state.lastDraw?.card;
   const responseWin = state.phase === 'response' && !!discardCard;
-  const checkPlayer = responseWin && discardCard
+  const drawWin = !!drawCard && (state.phase === 'draw-response'
+    || (state.phase === 'discard' && state.lastDraw?.seat === winner));
+  let checkPlayer = responseWin && discardCard
     ? { ...player, hand: [...player.hand, discardCard] }
-    : player;
+    : drawWin && drawCard
+      ? { ...player, hand: [...player.hand, drawCard] }
+      : player;
+  // D-047 / D-074：摸到的牌本该成强制扫 / 扫穿 / 开舵，但胡优先，可不开舵直接胡；
+  // 结算时把它并入临时比区照算油数，不改动 state（摸牌仍只在 lastDraw，避免重复计数）
+  if (drawWin && drawCard && state.lastDraw?.seat === winner) {
+    const forced = forcedMeldAction(state, winner);
+    // 仅当强制比的目标正是摸到的这张牌（摸牌补足了扫 / 扫穿 / 开舵）才并入；
+    // 手上原有的三张同牌坎与摸牌无关，不能在这里误并入（会把摸牌错误地塞进比区）
+    if (forced && forced.cardId === drawCard.id) {
+      const merged = applySelfMeld(checkPlayer, forced, drawCard);
+      checkPlayer = { ...checkPlayer, hand: merged.hand, melds: merged.melds };
+    }
+  }
   const check = checkWin(checkPlayer, state.config);
   // 翻醒：从牌墙剩余牌中翻一张（不改变手牌）；
   // 若牌墙已空（最后一张牌被摸走即自摸胡，无牌可翻），醒牌就是最后一张摸出来的牌
   const wall = state.wall.slice();
-  const drawnCard = state.lastDraw?.card
-    ?? (state.lastDiscard?.fromDraw ? state.lastDiscard.card : undefined);
+  const drawnCard = drawCard
+    ?? (state.lastDiscard?.fromDraw ? discardCard : undefined);
   const lastDrawn = winType === 'self-draw' ? drawnCard : undefined;
   const wakeCard = wall.shift() ?? lastDrawn;
   const wake = wakeCard
@@ -547,7 +618,7 @@ function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'dis
   }
 
   // 胡牌展示：桌上已有比原样保留，手牌拆解出的比（含一对将）逐组列出
-  const tableMelds = player.melds.map((m) => ({ ...m, cards: m.cards.slice() }));
+  const tableMelds = checkPlayer.melds.map((m) => ({ ...m, cards: m.cards.slice() }));
   const winningCard = winType === 'discard' ? discardCard : drawnCard;
   const winInfo: WinInfo = {
     winner, winType, fromSeat, baseOil: check.oil,
@@ -592,16 +663,32 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
   const next: GameState = { ...state, version: state.version + 1, log: [...state.log, action] };
 
   switch (action.type) {
+    case 'reveal': {
+      // 不胡不扫：把摸到的牌亮给其他玩家（碰 / 开招 / 胡 / 过），牌始终不入手牌（D-074）
+      const waiting: GameState = { ...next, phase: 'draw-response', passedSeats: [] };
+      const revealEvent = { type: 'reveal', seat: action.seat, text: '亮出摸牌' };
+      const closed = advanceIfDrawResponseOver(waiting);
+      if (closed) return { state: closed.state, events: [revealEvent, ...closed.events] };
+      return { state: waiting, events: [revealEvent] };
+    }
     case 'discard': {
-      const card = state.players[action.seat].hand.find((c) => c.id === action.cardId)!;
+      const isDrawClaim = state.phase === 'draw-claim' && state.lastDraw?.seat === action.seat;
+      // D-074：不吃则直接弃掉刚摸到的那张牌，绝不从手牌改打别的；
+      // 其余情形（吃/碰/扫/开招之后）才从手牌打出指定牌
+      const card = isDrawClaim
+        ? state.lastDraw!.card
+        : state.players[action.seat].hand.find((c) => c.id === action.cardId)!;
       // 这张弃牌是否就是出牌者刚从牌墙摸到的牌：是则别人胡它不算放炮，按自摸结算（D-069）
-      const fromDraw = state.lastDraw?.seat === action.seat && state.lastDraw.card.id === card.id;
+      const fromDraw = isDrawClaim
+        || (state.lastDraw?.seat === action.seat && state.lastDraw.card.id === card.id);
       const discardEvent = { type: 'discard', seat: action.seat, text: '出牌' };
       const afterDiscard: GameState = {
         ...next,
-        players: next.players.map((p) =>
-          p.seat === action.seat ? { ...p, hand: removeCards(p.hand, [card.id]) } : p,
-        ),
+        players: isDrawClaim
+          ? next.players
+          : next.players.map((p) =>
+              p.seat === action.seat ? { ...p, hand: removeCards(p.hand, [card.id]) } : p,
+            ),
         discards: [...next.discards, { seat: action.seat, card }],
         lastDiscard: { seat: action.seat, card, fromDraw },
         lastDraw: undefined,
@@ -614,19 +701,9 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       return { state: afterDiscard, events: [discardEvent] };
     }
     case 'hu': {
-      if (state.phase === 'discard') {
-        // 不开舵也能胡（D-047）：摸到的牌本来要成强制比，但并进去之后手牌正好成胡——
-        // 胡牌时先把这组比并进手牌/比区（油数照算），再按自摸结算
-        const me = state.players[action.seat];
-        if (!checkWin(me, state.config).canWin) {
-          const forced = forcedMeldAction(state, action.seat);
-          const preview = forced ? previewSelfMeld(me, forced) : null;
-          if (preview && checkWin(preview, state.config).canWin) {
-            const players = next.players.map((p) => (p.seat === action.seat
-              ? { ...p, hand: preview.hand, melds: preview.melds } : p));
-            return settleWin({ ...next, players }, action.seat, 'self-draw');
-          }
-        }
+      if (state.phase === 'discard' || state.phase === 'draw-response') {
+        // 摸牌成胡 / 胡别人摸到并亮出的牌（自摸）：摸到的牌仍留在 lastDraw 供结算展示与计分，
+        // 绝不复制进手牌或比区（D-074），避免同一张牌重复出现
         return settleWin(next, action.seat, 'self-draw');
       }
       // 胡别人刚摸出并直接打出的牌（明示摸牌）：不算放炮，按自摸结算；胡手牌弃牌才算点炮
@@ -646,6 +723,23 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       let fromSeat: number | undefined;
       let xiahuoMelds: Meld[] = [];
       let consumed: Meld | undefined;
+
+      if (state.phase === 'draw-response' && state.lastDraw) {
+        // 碰 / 开招别人摸到并亮出的牌（D-074）：牌来自 lastDraw + 自己手牌
+        const target = state.lastDraw.card;
+        fromSeat = state.lastDraw.seat;
+        const count = action.type === 'kaiduo' ? 4 : 3;
+        const same = [target, ...matchesExcluding(hand, target).slice(0, count - 1)];
+        meld = {
+          type: action.type === 'kaiduo' ? 'kaiduo' : 'peng',
+          cards: sortHand(same),
+          concealed: false,
+          fromSeat,
+          claimedId: target.id,
+          ...(action.type === 'kaiduo' ? { fromPeng: false } : {}),
+        };
+        return commitClaim(next, action, meld, target);
+      }
 
       if (state.phase === 'response') {
         // 响应弃牌：碰/吃，牌来自弃牌堆 + 手牌
@@ -701,16 +795,21 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
         return commitClaim(next, action, meld, target, xiahuoMelds, consumed);
       }
 
-      // 自摸阶段：吃（摸牌成顺子）/ 扫 / 坎 / 扫穿 / 开舵，牌来自手牌（含刚摸的牌）；
-      // 比区已有同牌面的比时，把摸到的这张接上去：盖的（扫）接盖成扫穿，亮的（碰）接亮成开舵
-      const target = hand.find((c) => c.id === action.cardId)
-        ?? state.lastDraw?.card
-        ?? hand[hand.length - 1];
+      // 摸牌成比（D-074）：牌来自 lastDraw（绝不入手牌）+ 自己手牌。
+      // - draw-claim：其他家都不要后，自己决定吃不吃（摸到的牌 + 手里两张成顺子等）
+      // - discard（lastDraw 属于自己）：强制扫 / 坎 / 扫穿 / 开舵
+      // - discard（无摸牌）：手上三张同牌整组成坎 / 只剩锁组时成扫穿（D-030），牌全部来自手牌
+      const target = state.lastDraw?.card
+        ?? hand.find((c) => c.id === action.cardId)!;
+      const drawnSeat = state.lastDraw?.seat ?? action.seat;
       if (action.type === 'chi') {
-        // 自摸吃（问题 #2）：刚摸到的牌 + 手里两张牌成顺子 / 一二三 / 二七十 / 大小搭
+        // 自摸吃（问题 #2 / D-074）：刚摸到的牌 + 手里两张牌成顺子 / 一二三 / 二七十 / 大小搭
         const cards = [target, ...(action.cardIds ?? []).map((id) => hand.find((c) => c.id === id)!)];
         const opt = identifyMelds(cards).find((m) => m.type === action.meldType)!;
-        meld = { type: opt.type, cards: sortHand(opt.cards), concealed: false, claimedId: target.id };
+        meld = {
+          type: opt.type, cards: sortHand(opt.cards), concealed: false,
+          fromSeat: drawnSeat, claimedId: target.id,
+        };
         // 下火：与响应吃一致，手里其余同牌面的牌若还能组成吃的牌型，一并亮到比区
         const rest = removeCards(hand, opt.cards.map((c) => c.id));
         xiahuoMelds = findXiaohuoMelds(rest, target).map((m) => {
@@ -766,7 +865,9 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       const passedSeats = [...new Set([...(state.passedSeats ?? []), action.seat])];
       const waiting: GameState = { ...next, passedSeats };
       const passEvent = { type: 'pass', seat: action.seat, text: '过' };
-      const closed = advanceIfResponseOver(waiting);
+      const closed = state.phase === 'draw-response'
+        ? advanceIfDrawResponseOver(waiting)
+        : advanceIfResponseOver(waiting);
       if (closed) return { state: closed.state, events: [passEvent, ...closed.events] };
       return { state: waiting, events: [passEvent] };
     }
@@ -786,6 +887,8 @@ export function stateHash(state: GameState): string {
       `${p.seat}:${p.hand.map((c) => c.id).join(',')}:${p.melds.map((m) => m.type + m.cards.map((c) => c.id).join('')).join(';')}`,
     ).join('|'),
     state.discards.map((d) => d.card.id).join('|'),
+    state.lastDraw ? `${state.lastDraw.seat}:${state.lastDraw.card.id}` : '',
+    state.lastDiscard ? `${state.lastDiscard.seat}:${state.lastDiscard.card.id}` : '',
     (state.passedSeats ?? []).join(','),
   ];
   let h = 2166136261;

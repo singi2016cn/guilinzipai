@@ -36,13 +36,18 @@ function craft(hands: Card[][], opts: CraftOpts = {}): GameState {
   (opts.discards ?? []).forEach((d) => used.add(d.card.id));
   if (opts.lastDraw) used.add(opts.lastDraw.card.id);
   if (opts.lastDiscard) used.add(opts.lastDiscard.card.id);
+  // D-074：摸到的牌绝不入手牌，构造时自动从该座位手牌中剔除
+  const handsNoDraw = opts.lastDraw
+    ? hands.map((h, seat) => seat === opts.lastDraw!.seat
+      ? h.filter((c) => c.id !== opts.lastDraw!.card.id) : h)
+    : hands;
   return {
     ...base,
     phase: opts.phase ?? 'discard',
     currentSeat: opts.currentSeat ?? 0,
     players: [0, 1, 2].map((seat) => ({
       seat,
-      hand: sortHand(hands[seat] ?? []),
+      hand: sortHand(handsNoDraw[seat] ?? []),
       melds: opts.melds?.[seat] ?? [],
       online: true,
       isHost: seat === 0,
@@ -207,23 +212,30 @@ describe('强制动作：能扫一定扫、能开舵一定开舵（不能碰）'
     expect(acts.some((a) => a.type === 'kaiduo')).toBe(false);
   });
 
-  it('开舵优先于碰：同一张弃牌，能开舵的那家先拿（不能碰）', () => {
-    const disc = mk('lower', 5, 8);
-    // 玩家 0 打出小五；座位 1 手牌三张小五（能开舵）；座位 2 手牌两张小五（只能碰）
+  it('开招优先于碰：别人摸到并亮出小五，手牌三张小五的那家强制开招（不能碰）', () => {
+    const drawn = mk('lower', 5, 8);
+    // 玩家 0 摸到小五不扫 → 亮牌；座位 1 手牌三张小五（能开招）；座位 2 手牌两张小五（只能碰）
     const state = craft(
       [
-        [disc, ...loose(0)],
+        [...loose(0)],
         [mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), ...loose(1)],
         [mk('lower', 5, 4), mk('lower', 5, 5), ...loose(2)],
       ],
-      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: disc } },
+      { phase: 'discard', currentSeat: 0, lastDraw: { seat: 0, card: drawn } },
     );
     const g = localWith(state);
-    g.submit({ type: 'discard', seat: 0, cardId: disc.id });
-    expect(g.state.players[1].melds).toHaveLength(1);
-    expect(g.state.players[1].melds[0].type).toBe('kaiduo');
-    // 座位 2 不能碰这张小五（开舵先拿）；之后 AI 自己吃别的牌成顺子不受此限
-    expect(g.state.players[2].melds.some((m) => m.type === 'peng')).toBe(false);
+    g.submit({ type: 'reveal', seat: 0, cardId: drawn.id }, false);
+    expect(g.state.phase).toBe('draw-response');
+    expect(legalActions(g.state, 1).map((a) => a.type)).toEqual(['kaiduo']);
+    const r = applyAction(g.state, legalActions(g.state, 1)[0]);
+    expect(r.error).toBeUndefined();
+    expect(r.state.players[1].melds).toHaveLength(1);
+    expect(r.state.players[1].melds[0]).toMatchObject({ type: 'kaiduo', fromPeng: false });
+    // 座位 1 开招拿走摸牌后，座位 2 再无碰的机会；接下来由座位 1 打一张手牌
+    expect(r.state.phase).toBe('discard');
+    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.lastDraw).toBeUndefined();
+    expect(r.state.players[2].melds.some((m) => m.type === 'peng')).toBe(false);
   });
 
   it('强制扫时不会给玩家留下「打出去让别人碰」的选择', () => {

@@ -48,7 +48,7 @@ function factory(): CardFactory {
 }
 
 interface ScenarioSpec {
-  phase: 'discard' | 'response';
+  phase: 'discard' | 'response' | 'draw-claim';
   currentSeat: number;
   hands: Card[][];
   melds?: Meld[][];
@@ -73,7 +73,10 @@ function assemble(spec: ScenarioSpec): GameState {
 
   const players: PlayerState[] = [0, 1, 2].map((seat) => ({
     seat,
-    hand: sortHand(spec.hands[seat] ?? []),
+    // D-074：摸到的牌绝不入手牌 —— 从摸牌者的手牌里剔除 lastDraw 的那张
+    hand: sortHand(spec.lastDraw && seat === spec.lastDraw.seat
+      ? (spec.hands[seat] ?? []).filter((c) => c.id !== spec.lastDraw!.card.id)
+      : (spec.hands[seat] ?? [])),
     melds: spec.melds?.[seat] ?? [],
     online: true,
     isHost: seat === 0,
@@ -110,12 +113,13 @@ export function createTutorialScenario(id: TutorialScenarioId): GameState {
         f.make('lower', 8), f.make('lower', 8),                           // 一对将
         f.make('lower', 4), f.make('lower', 5), f.make('lower', 6),       // 小顺子
       ];
-      const loose = f.make('lower', 9);                                   // 落单的小九
+      const loose = f.make('lower', 9);                                   // 落单的小九（刚摸到的）
       hand0.push(loose);
       const hand1 = [f.make('lower', 10), f.make('lower', 10), f.make('upper', 10), f.make('upper', 10)];
       const hand2 = [f.make('upper', 1), f.make('upper', 1), f.make('lower', 7), f.make('lower', 7)];
+      // D-074：摸到的小九不入手牌，其他家都不要后由自己直接弃掉（draw-claim）
       return assemble({
-        phase: 'discard', currentSeat: 0, hands: [hand0, hand1, hand2],
+        phase: 'draw-claim', currentSeat: 0, hands: [hand0, hand1, hand2],
         melds: [[{ type: 'kan', cards: kan, concealed: true }], [], []],
         lastDraw: { seat: 0, card: loose }, dealer: 0,
       });

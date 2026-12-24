@@ -60,13 +60,16 @@ export type Phase =
   | 'lobby'
   | 'dealing'
   | 'draw'        // 轮到某玩家摸牌
-  | 'discard'     // 摸完牌，轮到该玩家出牌
+  | 'discard'     // 摸牌决策（lastDraw 属于当前座位：胡/扫/亮牌），或吃碰后从手牌打出一张（无 lastDraw）
+  | 'draw-response' // 摸到的牌亮出给其他玩家：可碰 / 开招 / 胡 / 过（D-074）
+  | 'draw-claim'  // 其他家都不要，轮到摸牌者自己吃或弃掉摸到的牌（D-074）
   | 'response'    // 有玩家打出牌，等待响应
   | 'settle'      // 有人胡牌，结算中
   | 'game-over';
 
 export type ActionType =
   | 'draw'
+  | 'reveal'      // 亮出刚摸到的牌给其他玩家看（不扫时）
   | 'discard'
   | 'chi'
   | 'peng'
@@ -167,6 +170,8 @@ export interface GameState {
   // fromDraw=true 表示这张牌是出牌者刚从牌墙摸到并直接打出的（明示摸牌）：
   // 别人胡这张牌按自摸结算，不算放炮（D-069）
   lastDiscard?: { seat: number; card: Card; fromDraw?: boolean };
+  // 刚从牌墙摸到的牌：按桂林规则绝不入手牌（D-074），单独亮在摸牌区，
+  // 依次经自己扫 / 他家碰·开招·胡 / 自己吃·弃牌后离场
   lastDraw?: { seat: number; card: Card };
   currentSeat: number;      // 当前行动座位
   pendingResponses: Action[];

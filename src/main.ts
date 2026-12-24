@@ -6,6 +6,7 @@ import { groupHand, meldStackCards, meldLabel } from './core/grouping';
 import { chooseAction, qingZhangActionSet } from './ai/ai';
 import { LocalGame } from './game/localGame';
 import { applyAction, createGame } from './core/game';
+import { checkWin } from './core/winning';
 import {
   TUTORIAL_LESSONS,
   type BoardStep,
@@ -219,7 +220,7 @@ function autoActOnTimeout(isResponse: boolean): void {
 
 function startTurnTimer(totalSeconds: number): void {
   clearTurnTimer();
-  const isResponse = game?.state.phase === 'response';
+  const isResponse = game?.state.phase === 'response' || game?.state.phase === 'draw-response';
   timerTotal = totalSeconds * 1000;
   timerDeadline = Date.now() + timerTotal;
   const tick = () => {
@@ -1299,32 +1300,31 @@ function render(state: GameState, events: GameEvent[]): void {
   const canChi = humanActions.some((a) => a.type === 'chi');
   // 强制比（摸牌后的扫 / 扫穿 / 开舵，或响应别人弃牌的开舵 / 扫穿）：内核只给这一个选项
   const meldAction = humanActions.find((a) => a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo');
-  // 响应阶段轮到我：有可响应的动作，或只能「过」也由玩家自己点（不再自动过牌，D-056）
-  const mustRespond = state.phase === 'response' && humanActions.length > 0;
-  // 当前是否真正轮到玩家做决策
-  const myTurn = !pendingReveal && (state.phase === 'response'
-    ? mustRespond
-    : state.phase === 'discard' && state.currentSeat === me && humanActions.length > 0);
-  const isResponseTurn = state.phase === 'response';
+  // 响应阶段轮到我：响应别人弃牌（response）或别人摸到并亮出的牌（draw-response），
+  // 有可响应的动作，或只能「过」也由玩家自己点（不再自动过牌，D-056）
+  const isResponseTurn = state.phase === 'response' || state.phase === 'draw-response';
+  const mustRespond = isResponseTurn && humanActions.length > 0;
+  // 摸牌决策（不胡不扫 → 亮牌）与摸牌亮出后自己决定吃 / 直接弃牌
+  const isDrawDecision = state.phase === 'discard' && state.lastDraw?.seat === me;
+  const isDrawClaim = state.phase === 'draw-claim' && state.lastDraw?.seat === me;
+  // 当前是否真正轮到玩家做决策：humanActions 已按座位给出合法动作
+  const myTurn = !pendingReveal && humanActions.length > 0;
   // 清张（D-072）：做完这次操作即进入听牌（再补一张就能胡且油数达标）。
   // 清张标记优先于吃 / 碰 / 扫 / 扫穿 / 开招 / 开舵，胡仍最高优先。
   const qingZhangSet = myTurn && !tutBoard
     ? qingZhangActionSet(state, me, humanActions)
     : new Set<Action>();
-  // 当前行动/出牌的人：轮到我 → 我；否则响应阶段看谁打出牌，出牌阶段看 currentSeat
+  // 当前行动/出牌的人：轮到我 → 我；否则响应阶段看谁打出/摸出牌，其余看 currentSeat
   const activeSeat = myTurn
     ? me
     : isResponseTurn
-      ? (state.lastDiscard?.seat ?? state.currentSeat)
+      ? (state.lastDiscard?.seat ?? state.lastDraw?.seat ?? state.currentSeat)
       : state.currentSeat;
   // 当前油数 = 桌上比油 + 手牌已成型牌组（坎/碰/顺子等）的油，跟着手牌分组的实际形态计算
   const myTableOil = sumOil(myPlayer.melds);
 
-  // 自己刚摸到的牌：不并进手牌区，单独标「摸」放进我的比区；
-  // 内核手牌仍含这张牌（参与胡牌/扫/扫穿/算油），只是界面拆开显示
-  const myDrawn = state.lastDraw?.seat === me && myPlayer.hand.some((c) => c.id === state.lastDraw!.card.id)
-    ? state.lastDraw.card
-    : undefined;
+  // D-074：摸到的牌绝不入手牌，内核单独放在 lastDraw；界面直接取它显示在摸牌区
+  const myDrawn = state.lastDraw?.seat === me ? state.lastDraw.card : undefined;
   // 摸牌后能直接做的操作（自摸胡 / 扫 / 扫穿 / 开舵 / 自摸吃），用于比区与提示
   const drawOps = myDrawn
     ? humanActions.filter((a) =>
@@ -1367,25 +1367,34 @@ function render(state: GameState, events: GameEvent[]): void {
   const meldZoneHTML = (seat: number): string => {
     const p = state.players[seat];
     if (!p) return '';
-    const showDrawn = seat === me && !!myDrawn;
+    // D-074：摸到的牌不入手牌，单独放在摸牌区；自己扫过之前不向别家亮牌面，
+    // 不扫而亮出（draw-response / draw-claim）后所有玩家都能看到这张牌
+    const seatDrawn = state.lastDraw?.seat === seat ? state.lastDraw.card : undefined;
+    const isMine = seat === me;
+    const revealedToOthers = state.phase !== 'discard';
+    const showDrawn = !!seatDrawn && (isMine || revealedToOthers);
     let drawnHTML = '';
-    if (showDrawn && myDrawn) {
-      const drawHasQZ = drawOps.some((o) => qingZhangSet.has(o));
-      const opCls = drawOps.length ? `act-mark act-${drawHasQZ ? 'qingzhang' : drawOps[0].type}` : '';
+    if (seatDrawn && (isMine || revealedToOthers)) {
+      const myOps = isMine ? drawOps : [];
+      const drawHasQZ = myOps.some((o) => qingZhangSet.has(o));
+      const opCls = myOps.length ? `act-mark act-${drawHasQZ ? 'qingzhang' : myOps[0].type}` : '';
       // 摸到的这张牌能扫 / 扫穿时，扫是盖牌：对其他人不展示牌面（这里仍让本人看清牌面，并标「盖」）
-      const willCover = drawOps.some((o) => o.type === 'kan' || o.type === 'saochuan');
-      const opsHTML = drawOps.length
-        ? `<span class="drawn-ops">${drawOps.map((o) => `<span class="drawn-op${qingZhangSet.has(o) ? ' act-qingzhang' : ` act-${o.type}`}">${drawOpLabel(o)}</span>`).join('')}</span>`
-        : '';
-      // 摸到的牌可点：出牌阶段选中后点「出牌」，或选中后点对应动作按钮（D-056）
+      const willCover = myOps.some((o) => o.type === 'kan' || o.type === 'saochuan');
+      const opsHTML = myOps.length
+        ? `<span class="drawn-ops">${myOps.map((o) => `<span class="drawn-op${qingZhangSet.has(o) ? ' act-qingzhang' : ` act-${o.type}`}">${drawOpLabel(o)}</span>`).join('')}</span>`
+        : (!isMine && revealedToOthers ? '<span class="drawn-ops"><span class="drawn-op">亮牌</span></span>' : '');
+      // 摸到的牌可点：draw-claim 阶段点它即直接弃掉（D-074），或选中后点对应动作按钮（D-056）
       const chiList = humanActions.filter((a) => a.type === 'chi');
-      const drawnMeldKeys = drawOps.map((o) => (o.type === 'chi' ? `chi:${chiList.indexOf(o)}` : o.type));
+      const drawnMeldKeys = myOps.map((o) => (o.type === 'chi' ? `chi:${chiList.indexOf(o)}` : o.type));
       const drawnMeldAttr = drawnMeldKeys.length ? ` data-meld-act="${drawnMeldKeys.join(' ')}"` : '';
-      drawnHTML = `<div class="drawn-slot${drawOps.length ? ' has-op' : ''}${willCover ? ' will-cover' : ''}">
+      const visibleCard = isMine || revealedToOthers
+        ? cardHTML(seatDrawn, `drawn-card ${isMine && canDiscard ? 'selectable' : ''} ${opCls}`, '', drawnMeldAttr)
+        : '<div class="card back"></div>';
+      drawnHTML = `<div class="drawn-slot${myOps.length ? ' has-op' : ''}${willCover ? ' will-cover' : ''}">
         <div class="drawn-card-box">
           <span class="drawn-flag">摸</span>
           ${willCover ? '<span class="cover-tag drawn-cover" title="可扫：扫是盖牌，这张牌盖着放，不向其他玩家展示牌面；只有你自己能看到">盖</span>' : ''}
-          ${cardHTML(myDrawn, `drawn-card ${canDiscard ? 'selectable' : ''} ${opCls}`, '', drawnMeldAttr)}
+          ${visibleCard}
         </div>
         ${opsHTML}
       </div>`;
@@ -1456,9 +1465,8 @@ function render(state: GameState, events: GameEvent[]): void {
   const showActionBar = !pendingReveal && (mustRespond
     || (isMyTurn && (canHu || canChi || !!meldAction || (!tutBoard && !isResponseTurn && canDiscard))));
   const chiActions = humanActions.filter((a) => a.type === 'chi');
-  // 自摸吃是可选的（issue #10）：只有舵 / 扫 / 扫穿 / 开招是强制的，吃可以「过」；
-  // 玩家点「过」不吃后，本局面内隐藏吃按钮与吃角标，只保留出牌
-  const selfChiKey = !isResponseTurn && canChi
+  // 自摸吃是可选的（issue #10 / D-074）：他家都不要后轮到自己，吃可以「过」，过即直接弃掉摸到的牌
+  const selfChiKey = isDrawClaim && canChi
     ? `${state.round}:${me}:${state.lastDraw?.card.id ?? ''}:${myPlayer.hand.length}`
     : '';
   const declinedSelfChi = !!selfChiKey && declinedSelfChiFor === selfChiKey;
@@ -1467,7 +1475,7 @@ function render(state: GameState, events: GameEvent[]): void {
     const handCards = (a.cardIds ?? [])
       .map((id) => myPlayer.hand.find((c) => c.id === id))
       .filter((c): c is Card => !!c);
-    const trigger = state.lastDiscard?.card ?? myPlayer.hand.find((c) => c.id === a.cardId);
+    const trigger = state.phase === 'response' ? state.lastDiscard?.card : state.lastDraw?.card;
     const cards = trigger ? sortHand([trigger, ...handCards]) : handCards;
     return `${a.meldType ?? ''}:${cards.map((c) => cardLabel(c)).join('')}`;
   };
@@ -1518,9 +1526,11 @@ function render(state: GameState, events: GameEvent[]): void {
     const sameFace = (a: Card, b: Card): boolean => a.case === b.case && a.rank === b.rank;
     const discardCard = state.lastDiscard?.card;
     const drawnCard = state.lastDraw?.card;
+    // 碰 / 开招 / 扫的触发牌：响应弃牌阶段看 lastDiscard，摸牌及亮牌阶段看 lastDraw（D-074）
+    const triggerCard = state.phase === 'response' ? discardCard : drawnCard;
     for (const a of humanActions) {
-      if (a.type === 'peng' && discardCard) {
-        const ids = myPlayer.hand.filter((c) => sameFace(c, discardCard)).map((c) => c.id);
+      if (a.type === 'peng' && triggerCard) {
+        const ids = myPlayer.hand.filter((c) => sameFace(c, triggerCard)).map((c) => c.id);
         addMark(ids, 'peng', '碰', 'peng', 'peng');
       } else if (a.type === 'chi' && a.cardIds) {
         if (declinedSelfChi) continue; // 已点「过」不吃：不再标吃角标
@@ -1529,10 +1539,9 @@ function render(state: GameState, events: GameEvent[]): void {
       } else if (a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') {
         // 触发牌：响应阶段是别人打出的弃牌，摸牌阶段是刚摸到的牌；
         // 标记手牌里与它同牌面的那几张（不含触发牌本身）。
-        const trigger = state.phase === 'response' ? discardCard : drawnCard;
-        if (trigger) {
+        if (triggerCard) {
           const ids = myPlayer.hand
-            .filter((c) => c.id !== trigger.id && sameFace(c, trigger))
+            .filter((c) => c.id !== triggerCard.id && sameFace(c, triggerCard))
             .map((c) => c.id);
           const label = a.type === 'saochuan' ? '扫穿' : a.type === 'kaiduo' ? (a.fromPeng === false ? '开招' : '开舵') : '扫';
           addMark(ids, a.type, label, a.type, a.type);
@@ -1546,22 +1555,21 @@ function render(state: GameState, events: GameEvent[]): void {
       if (!qingZhangSet.has(a)) continue;
       let ids: string[] = [];
       let hi = '';
-      if (a.type === 'peng' && discardCard) {
-        ids = myPlayer.hand.filter((c) => sameFace(c, discardCard)).map((c) => c.id);
+      if (a.type === 'peng' && triggerCard) {
+        ids = myPlayer.hand.filter((c) => sameFace(c, triggerCard)).map((c) => c.id);
         hi = 'peng';
       } else if (a.type === 'chi' && a.cardIds && !declinedSelfChi) {
         ids = a.cardIds.slice();
         hi = `chi${chiEntryByAction.get(a) ?? chiActions.indexOf(a)}`;
       } else if (a.type === 'kan' || a.type === 'saochuan' || a.type === 'kaiduo') {
-        const trigger = state.phase === 'response' ? discardCard : drawnCard;
-        if (trigger) {
+        if (triggerCard) {
           ids = myPlayer.hand
-            .filter((c) => c.id !== trigger.id && sameFace(c, trigger))
+            .filter((c) => c.id !== triggerCard.id && sameFace(c, triggerCard))
             .map((c) => c.id);
           hi = a.type;
         }
-      } else if (a.type === 'discard' && a.cardId) {
-        ids = [a.cardId]; // 打出这张即清张（听牌）
+      } else if (a.type === 'discard' && a.cardId && a.cardId !== drawnCard?.id) {
+        ids = [a.cardId]; // 从手牌打出这张即清张（听牌）；弃摸牌不在手牌里，由摸牌区标示
       }
       for (const id of ids) {
         const list = qzHiByCard.get(id) ?? [];
@@ -1590,8 +1598,10 @@ function render(state: GameState, events: GameEvent[]): void {
       ) ?? humanActions.find((a) => a.type === pick.type);
       if (recAction) {
         const sameFace = (a: Card, b: Card): boolean => a.case === b.case && a.rank === b.rank;
-        if (recAction.type === 'discard' && recAction.cardId) {
-          recCardIds = [recAction.cardId];
+        const recCardId = recAction?.cardId;
+        if (recAction.type === 'discard' && recCardId
+          && myPlayer.hand.some((c) => c.id === recCardId)) {
+          recCardIds = [recCardId];
         } else if (recAction.type === 'chi' && recAction.cardIds) {
           recCardIds = recAction.cardIds.slice();
         } else if (recAction.type === 'peng' || recAction.type === 'kan'
@@ -1614,6 +1624,20 @@ function render(state: GameState, events: GameEvent[]): void {
   const groups = handOrganized
     ? groupHand(displayHand)
     : [{ cards: sortHand(displayHand), type: 'loose' as const, oil: 0, label: '' }];
+  // 能胡时把手牌排成胡牌形态（D-075）：整手按胡型拆解分组展示，胡牌张金框高亮，
+  // 否则玩家看不出来已经能胡。胡牌张不在手牌里时（自摸 / 点炮 / 胡亮牌）临时并入手牌试算
+  const huAction = canHu ? humanActions.find((a) => a.type === 'hu') : undefined;
+  let winShape: Meld[] | null = null;
+  let winTileId = '';
+  if (huAction && myTurn && !tutBoard && !pendingReveal) {
+    winTileId = huAction.cardId ?? '';
+    const winExtra = winTileId && !myPlayer.hand.some((c) => c.id === winTileId)
+      ? [state.lastDraw?.card, state.lastDiscard?.card].find((c) => c?.id === winTileId)
+      : undefined;
+    const shapeHand = winExtra ? [...myPlayer.hand, winExtra] : myPlayer.hand;
+    const res = checkWin({ ...myPlayer, hand: shapeHand }, state.config);
+    if (res.canWin) winShape = res.melds;
+  }
   // 同牌组不可拆（D-030）：手上 ≥3 张同牌的一整组锁住，不能单独打出去 —— 标出来让玩家看得见
   const lockGroups = [...lockedSameGroups(myPlayer.hand).values()];
   const lockSize = new Map<string, number>();
@@ -1621,7 +1645,16 @@ function render(state: GameState, events: GameEvent[]): void {
   // 当前油仍按内核完整手牌（含刚摸到的牌）计算，保持与胡牌/扫的判定口径一致
   const myHandOil = groupHand(myPlayer.hand).reduce((sum, g) => sum + g.oil, 0);
   const myOil = myTableOil + myHandOil;
-  const handHTML = groups.map((g) => {
+  const handHTML = winShape
+    ? winShape.map((m) => {
+      // 胡牌形态：每组比码成一摞展示，凑成的胡牌张金框高亮（与结算页「胡」一致）
+      const cards = meldStackCards(m).map((c) => cardHTML(
+        c,
+        `win-shape-card${c.id === winTileId ? ' win-tile' : ''}`,
+      )).join('');
+      return `<div class="hand-group formed win-shape"><span class="group-label">${meldLabel(m)}</span>${cards}</div>`;
+    }).join('')
+    : groups.map((g) => {
     const cards = g.cards.map((c) => {
       const lockN = lockSize.get(c.id) ?? 0;
       const meldActs = meldActsByCard.get(c.id) ?? [];
@@ -1681,14 +1714,15 @@ function render(state: GameState, events: GameEvent[]): void {
       if (sel && names.length) return `已选 ${cardLabel(sel)}：可${names.join(' / ')}，点击对应按钮${qzNote}`;
       const res = [canPeng ? '碰' : '', canChi ? '吃' : ''].filter(Boolean).join(' / ');
       if (res) return `可以${res}：点击对应按钮，或点「过」${qzNote}`;
-      return '你无法响应：点击「过」继续';
+      return '这张牌你完全要不起：点击「跳过」继续';
     }
-    // 出牌阶段（D-060）：摸牌后点击手牌直接打出；扫 / 扫穿 / 开舵自动执行
+    // 摸牌决策 / 吃牌后出牌（D-060 / D-074）
     if (canHu) return '可以胡！点击「胡」';
     if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能打牌，自动执行）…`;
-    if (selfChiKey) {
-      if (declinedSelfChi) return '已过（不吃）：点击一张手牌直接打出';
-      return '可以吃（可选）：点「吃」，或点「过」直接打出刚摸到的牌' + qzNote;
+    if (isDrawDecision) return '不胡不扫：自动亮牌给其他家碰 / 开招…';
+    if (isDrawClaim) {
+      if (declinedSelfChi) return '已过（不吃）：点摸牌区直接弃掉摸到的牌';
+      return '可以吃（可选）：点「吃」，或点「过」直接弃掉摸到的牌' + qzNote;
     }
     return '点击一张手牌直接打出' + qzNote;
   };
@@ -1733,12 +1767,18 @@ function render(state: GameState, events: GameEvent[]): void {
       });
       if (multiChi) actionHTML += `<button class="chi-confirm" id="chi-confirm" disabled>确认吃</button>`;
     }
-    // 自摸吃可以「过」（issue #10 / D-073）：点过直接打出刚摸到的牌，不必再点一次手牌
-    if (!tutBoard && !isResponseTurn && selfChiKey && !declinedSelfChi) {
-      actionHTML += `<button class="secondary" id="decline-chi-btn" type="button" title="不吃，直接打出刚摸到的牌">过</button>`;
+    // 自摸吃可以「过」（issue #10 / D-073 / D-074）：点过直接弃掉摸到的牌，不必再点一次
+    if (!tutBoard && isDrawClaim && selfChiKey && !declinedSelfChi) {
+      const qzDiscard = humanActions.some((a) => a.type === 'discard' && qingZhangSet.has(a));
+      const recDiscard = recAction?.type === 'discard';
+      actionHTML += `<button class="secondary${qzDiscard ? ' qz' : recDiscard ? ' rec' : ''}" id="decline-chi-btn" type="button" title="不吃，直接弃掉刚摸到的牌">过${qzDiscard ? qzTag : recDiscard ? recTag : ''}</button>`;
     }
     if (humanActions.some((a) => a.type === 'pass')) {
-      actionHTML += `<button class="secondary${recBtn('pass') ? ' rec' : ''}" data-act="pass">过${recBtn('pass') ? recTag : ''}</button>`;
+      // 响应阶段完全要不起（只有「过」）时，按钮标「跳过」更直观（D-075）
+      const onlyPass = isResponseTurn && !humanActions.some((a) => a.type !== 'pass');
+      const skip = onlyPass ? '跳过' : '过';
+      const skipTitle = onlyPass ? '这张牌要不起：没有任何可响应的操作，跳过继续' : '过';
+      actionHTML += `<button class="secondary${recBtn('pass') ? ' rec' : ''}" data-act="pass" title="${skipTitle}">${skip}${recBtn('pass') ? recTag : ''}</button>`;
     }
     actionHTML += '</div>';
   }
@@ -1828,7 +1868,7 @@ function render(state: GameState, events: GameEvent[]): void {
           <div class="my-zone">
             ${meldZoneHTML(me)}
             <div class="my-area ${myTurn ? 'active' : ''}">
-              <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${hintText ? `<b class="drawn-hint" id="action-hint">${hintText}</b>` : ''}</span><span class="oil" title="已成的比 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（含刚摸的牌）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
+              <div class="my-info"><span>我（${windOf(state, me)}家）${myPlayer.isDealer ? '· 庄家' : ''}${myTurn ? `<b class="my-turn">▶ ${isResponseTurn ? '轮到你响应' : '轮到你出牌'}</b>` : ''}${hintText ? `<b class="drawn-hint" id="action-hint">${hintText}</b>` : ''}</span><span class="oil" title="已成的比 ${myTableOil} 油 + 手牌 ${myHandOil} 油${myDrawn ? '（摸到的牌不入手牌，胡牌时计入）' : ''}">油数 ${myOil} / ${state.config.oilThreshold}<span class="rule-tail"> · ${state.config.wakeMode === 'none' ? '不翻醒' : '上下翻醒'}</span></span></div>
               <div class="my-hand${handOrganized ? '' : ' plain'}">${handHTML}</div>
             </div>
           </div>
@@ -1859,13 +1899,26 @@ function render(state: GameState, events: GameEvent[]): void {
       forcedMeldTimer = undefined;
       if (!game) return;
       const st = game.state;
-      if (st.phase !== 'discard' && st.phase !== 'response') return;
+      if (st.phase !== 'discard' && st.phase !== 'response' && st.phase !== 'draw-response') return;
       if (st.phase === 'discard' && st.currentSeat !== me) return;
       if (st.phase === 'response' && !st.lastDiscard) return;
+      if (st.phase === 'draw-response' && !st.lastDraw) return;
       const acts = game.humanActions();
       const f = acts.find((a) => a.type === forcedMeld.type);
       if (f) submit(f);
     }, 650);
+  }
+  // 不胡不扫：自动亮出摸到的牌给其他家看（D-074），牌始终不入手牌
+  if (!tutBoard && !pendingReveal && isDrawDecision && humanActions.length === 1 && humanActions[0].type === 'reveal') {
+    forcedMeldTimer = window.setTimeout(() => {
+      forcedMeldTimer = undefined;
+      if (!game) return;
+      const st = game.state;
+      if (st.phase !== 'discard' || st.currentSeat !== me || !st.lastDraw) return;
+      const acts = game.humanActions();
+      const r = acts.find((a) => a.type === 'reveal');
+      if (r) submit(r);
+    }, 350);
   }
   // 手牌全部成比但油数不够胡时，重新摸一张（避免无牌可打、牌局卡住）
   if (!tutBoard && !pendingReveal && !isResponseTurn && isMyTurn) {
@@ -2325,4 +2378,69 @@ function bootQingZhangRepro(): boolean {
   return true;
 }
 
-if (!bootIssue9Repro() && !bootQingZhangRepro()) showSetup();
+// 本地复现界面功能（仅开发环境）：
+// - ?repro=winshape：能胡时手牌排成胡牌形态，胡牌张金框高亮（D-075）
+// - ?repro=skip：别人打出的牌完全要不起 → 动作条显示「跳过」（D-075）
+function bootUiRepro(): boolean {
+  if (!import.meta.env.DEV) return false;
+  const mode = new URLSearchParams(location.search).get('repro');
+  if (mode !== 'winshape' && mode !== 'skip') return false;
+  const mk = (cs: 'lower' | 'upper', rank: number, n: number): Card => ({
+    id: `${cs === 'upper' ? 'U' : 'L'}${rank}-${n}`,
+    case: cs, rank: rank as Card['rank'],
+    color: rank === 2 || rank === 7 || rank === 10 ? 'red' : 'black',
+  });
+  const cfg = { seed: 31, playerCount: 3, oilThreshold: 10, wakeMode: 'none' as const, selfDrawMode: 'plus-one' as const };
+  const s0 = createGame(cfg, { fixedDealer: 0 });
+  let hand: Card[];
+  let melds: Meld[][] = [[], [], []];
+  let lastDraw: { seat: number; card: Card } | undefined;
+  let lastDiscard: { seat: number; card: Card; fromDraw?: boolean } | undefined;
+  let discards: { seat: number; card: Card }[] = [];
+  if (mode === 'winshape') {
+    // 桌上碰大九（3 油）+ 手牌小一二三（3）+ 大五坎（6）+ 一对小七 = 12 油 ≥ 10 → 可胡
+    hand = [
+      mk('lower', 1, 1), mk('lower', 2, 1),
+      mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
+      mk('lower', 7, 1), mk('lower', 7, 2),
+    ];
+    melds = [[{
+      type: 'peng', concealed: false, fromSeat: 1,
+      cards: [mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 9, 3)],
+    }], [], []];
+    lastDraw = { seat: 0, card: mk('lower', 3, 3) };
+  } else {
+    // 座位 2 打出小九，我（座位 0）与下家都要不起 → 只有「跳过」
+    hand = [mk('upper', 1, 1), mk('upper', 1, 2), mk('upper', 3, 1), mk('upper', 3, 2), mk('upper', 4, 1), mk('upper', 4, 2)];
+    const disc = mk('lower', 9, 4);
+    lastDiscard = { seat: 2, card: disc, fromDraw: false };
+    discards = [{ seat: 2, card: disc }];
+  }
+  const used = new Set<string>([
+    ...hand.map((c) => c.id),
+    ...melds.flatMap((ms) => ms.flatMap((m) => m.cards.map((c) => c.id))),
+    ...(lastDraw ? [lastDraw.card.id] : []),
+    ...(lastDiscard ? [lastDiscard.card.id] : []),
+  ]);
+  game = new LocalGame(cfg, 'normal');
+  game.onChange(render);
+  game.state = {
+    ...s0,
+    phase: mode === 'winshape' ? 'discard' : 'response',
+    currentSeat: mode === 'winshape' ? 0 : 2,
+    players: s0.players.map((p) => (p.seat === 0
+      ? { ...p, hand, melds: melds[0] }
+      : { ...p, hand: [mk('upper', 9, 10 + p.seat)], melds: [] })),
+    wall: s0.wall.filter((c) => !used.has(c.id)),
+    lastDraw,
+    lastDiscard,
+    discards,
+    round: 2,
+  };
+  tutorial = null;
+  pendingReveal = false;
+  render(game.state, []);
+  return true;
+}
+
+if (!bootIssue9Repro() && !bootQingZhangRepro() && !bootUiRepro()) showSetup();

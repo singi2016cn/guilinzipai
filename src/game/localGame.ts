@@ -104,6 +104,23 @@ export class LocalGame {
     const s = this.state;
     if (s.phase === 'game-over' || s.phase === 'lobby') return null;
 
+    // 摸牌亮出后的响应窗口（D-074）：其他家可胡 / 开招 / 碰 / 过
+    if (s.phase === 'draw-response' && s.lastDraw) {
+      const drawer = s.lastDraw.seat;
+      const passed = s.passedSeats ?? [];
+      const count = s.config.playerCount;
+      for (let i = 1; i < count; i++) {
+        const seat = (drawer + i) % count;
+        if (passed.includes(seat)) continue;
+        const claims = claimsOf(s, seat);
+        if (claims.length) {
+          if (this.controllers[seat] !== 'ai') return null; // 等玩家表态
+          return chooseAction(s, seat, this.difficulty);
+        }
+      }
+      return null; // 无人能响应：内核已自动推进到 draw-claim
+    }
+
     if (s.phase === 'response' && s.lastDiscard) {
       const discarder = s.lastDiscard.seat;
       const passed = s.passedSeats ?? [];
@@ -156,9 +173,11 @@ export class LocalGame {
   humanActions(): Action[] {
     const s = this.state;
     if (s.phase === 'game-over' || s.phase === 'lobby') return [];
-    if (s.phase === 'response') {
+    if (s.phase === 'response' || s.phase === 'draw-response') {
       const seat = this.humanSeat();
-      if (s.lastDiscard?.seat === seat) return [];
+      // 自己打出 / 亮出的牌自己不响应
+      const actor = s.phase === 'response' ? s.lastDiscard?.seat : s.lastDraw?.seat;
+      if (actor === seat) return [];
       return legalActions(s, seat);
     }
     if (this.controllers[s.currentSeat] !== 'human') return [];

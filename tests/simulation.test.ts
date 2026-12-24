@@ -14,6 +14,7 @@ function playOne(seed: number): { rounds: number; steps: number; result: GameSta
       ...s.players.flatMap((p) => [...p.hand, ...p.melds.flatMap((m) => m.cards)]),
       ...s.wall,
       ...s.discards.map((d) => d.card),
+      ...(s.lastDraw ? [s.lastDraw.card] : []), // D-074：摸到的牌不入手牌，单独在摸牌区
     ];
     // 翻醒醒牌不计入牌数守恒；海底时醒牌就是手牌里的胡牌张，避免重复计入
     const seen = new Set(cards.map((c) => c.id));
@@ -35,21 +36,16 @@ function playOne(seed: number): { rounds: number; steps: number; result: GameSta
   while (state.phase !== 'game-over' && steps < 2000) {
     let action: Action | null = null;
 
-    if (state.phase === 'response') {
-      // 让每个非弃牌座位依次响应
+    if (state.phase === 'response' || state.phase === 'draw-response') {
+      // 让每个非出牌 / 非摸牌座位依次响应
+      const sourceSeat = state.phase === 'response' ? state.lastDiscard?.seat : state.lastDraw?.seat;
       const responders = state.players.filter(
-        (p) => p.seat !== state.lastDiscard?.seat && legalActions(state, p.seat).length > 0,
+        (p) => p.seat !== sourceSeat && legalActions(state, p.seat).length > 0,
       );
       if (responders.length === 0) {
-        // 无人可响应：手动推进到下一家摸牌
-        action = { type: 'pass', seat: state.lastDiscard!.seat === 0 ? 1 : 0 };
-        const r = applyAction(state, action);
-        if (r.error) {
-          // pass 用弃牌者座位不合法，改用能 pass 的座位
-          const anySeat = state.players.find((p) => p.seat !== state.lastDiscard?.seat)?.seat ?? 0;
-          const passAction = legalActions(state, anySeat).find((a) => a.type === 'pass');
-          if (passAction) action = passAction;
-        }
+        // 无人可响应：手动推进
+        const anySeat = state.players.find((p) => p.seat !== sourceSeat)?.seat ?? 0;
+        action = legalActions(state, anySeat).find((a) => a.type === 'pass') ?? null;
       } else {
         action = chooseAction(state, responders[0].seat, 'normal');
       }
@@ -134,7 +130,7 @@ describe('完整对局模拟', () => {
     expect(payouts[0].amount).toBeLessThan(sr.totalOil * 2); // 不再直接按胡数赔付
   });
 
-  it('自己摸到的牌直接打出，别人胡它不算放炮，按自摸结算（D-069）', () => {
+  it('自己摸到并亮出的牌，别人胡它不算放炮，按自摸结算（D-069）', () => {
     const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
       id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
       color: [2, 7, 10].includes(r) ? 'red' : 'black',
@@ -154,20 +150,22 @@ describe('完整对局模拟', () => {
       lastDiscard: undefined,
       players: state.players.map((p) => {
         if (p.seat === 0) return { ...p, hand };
-        if (p.seat === 1) return { ...p, hand: [drawn, mk('lower', 3, 1)] };
+        if (p.seat === 1) return { ...p, hand: [mk('lower', 3, 1)] };
         return { ...p, hand: [mk('lower', 9, 1)] };
       }),
     };
-    const discard = legalActions(state, 1).find((a) => a.type === 'discard' && a.cardId === drawn.id);
-    expect(discard).toBeDefined();
-    const afterDiscard = applyAction(state, discard!);
-    expect(afterDiscard.error).toBeUndefined();
-    expect(afterDiscard.state.lastDiscard?.fromDraw).toBe(true);
-    const hu = legalActions(afterDiscard.state, 0).find((a) => a.type === 'hu');
+    // D-074：座位 1 摸到牌后先亮牌（不入手牌）；座位 0 能胡这张亮出的牌（按自摸结算）
+    const reveal = legalActions(state, 1).find((a) => a.type === 'reveal');
+    expect(reveal).toBeDefined();
+    const afterReveal = applyAction(state, reveal!);
+    expect(afterReveal.error).toBeUndefined();
+    expect(afterReveal.state.phase).toBe('draw-response');
+    const hu = legalActions(afterReveal.state, 0).find((a) => a.type === 'hu');
     expect(hu).toBeDefined();
-    const r = applyAction(afterDiscard.state, hu!);
+    const r = applyAction(afterReveal.state, hu!);
     expect(r.error).toBeUndefined();
     const sr = r.state.settleResult!;
+    // 摸出的牌不是点炮：按自摸结算
     expect(sr.winType).toBe('self-draw');
     expect(sr.fromSeat).toBeUndefined();
     expect(sr.selfDrawDuo).toBe(1);
@@ -176,6 +174,48 @@ describe('完整对局模拟', () => {
     for (const p of sr.payouts) expect(p.amount).toBe(sr.settleDuo);
     expect(sr.winningCard?.id).toBe(drawn.id);
     expect(r.events[0].text).toContain('自摸');
+  });
+
+  it('都不要后弃掉摸到的牌：fromDraw 标记成立，响应阶段照常推进', () => {
+    const mk = (c: 'lower' | 'upper', r: number, i: number): Card => ({
+      id: `${c}${r}-${i}`, case: c, rank: r as Card['rank'],
+      color: [2, 7, 10].includes(r) ? 'red' : 'black',
+    } as Card);
+    const drawn = mk('lower', 3, 9);
+    let state = createGame({ seed: 7, oilThreshold: 10, wakeMode: 'none' });
+    state = {
+      ...state,
+      phase: 'discard',
+      currentSeat: 1,
+      lastDraw: { seat: 1, card: drawn },
+      lastDiscard: undefined,
+      players: state.players.map((p) => {
+        if (p.seat === 0) return { ...p, hand: [mk('upper', 5, 1), mk('upper', 5, 2)], melds: [] };
+        if (p.seat === 1) return { ...p, hand: [mk('lower', 9, 1)], melds: [] };
+        return { ...p, hand: [mk('lower', 9, 2)], melds: [] };
+      }),
+    };
+    const reveal = legalActions(state, 1).find((a) => a.type === 'reveal')!;
+    let cur = applyAction(state, reveal);
+    // 内核在无人可响应时自动推进：能要的座位表态后（或无人能要）直接进入 draw-claim
+    if (cur.state.phase === 'draw-response') {
+      const pass0 = legalActions(cur.state, 0).find((a) => a.type === 'pass');
+      if (pass0) cur = applyAction(cur.state, pass0);
+      if (cur.state.phase === 'draw-response') {
+        const pass2 = legalActions(cur.state, 2).find((a) => a.type === 'pass');
+        if (pass2) cur = applyAction(cur.state, pass2);
+      }
+    }
+    expect(cur.state.phase).toBe('draw-claim');
+    const discard = legalActions(cur.state, 1).find((a) => a.type === 'discard' && a.cardId === drawn.id);
+    expect(discard).toBeDefined();
+    const afterDiscard = applyAction(cur.state, discard!);
+    expect(afterDiscard.error).toBeUndefined();
+    // 无人能响应：直接由下家摸牌，弃牌（摸到的那张）留在出牌区
+    expect(afterDiscard.state.phase).toBe('discard');
+    expect(afterDiscard.state.currentSeat).toBe(2);
+    expect(afterDiscard.state.discards.at(-1)?.card.id).toBe(drawn.id);
+    expect(afterDiscard.state.lastDraw?.seat).toBe(2);
   });
 
   it('从手牌打出的弃牌仍算点炮（D-069 回归）', () => {
@@ -189,28 +229,18 @@ describe('完整对局模拟', () => {
       mk('lower', 1, 1), mk('lower', 1, 2),
     ];
     const paoCard = mk('upper', 8, 3);
-    const drawn = mk('lower', 3, 2);
+    // 直接构造响应阶段：paoCard 是座位 1 从手牌打出的（fromDraw=false）
     let state = createGame({ seed: 5, oilThreshold: 10, wakeMode: 'none', selfDrawMode: 'plus-one' });
     state = {
       ...state,
-      phase: 'discard',
-      currentSeat: 1,
-      lastDraw: { seat: 1, card: drawn },
-      lastDiscard: undefined,
-      players: state.players.map((p) => {
-        if (p.seat === 0) return { ...p, hand };
-        if (p.seat === 1) return { ...p, hand: [paoCard, drawn] };
-        return { ...p, hand: [mk('lower', 9, 1)] };
-      }),
+      phase: 'response',
+      players: state.players.map((p) => (p.seat === 0 ? { ...p, hand } : p)),
+      lastDiscard: { seat: 1, card: paoCard, fromDraw: false },
+      discards: [{ seat: 1, card: paoCard }],
     };
-    const discard = legalActions(state, 1).find((a) => a.type === 'discard' && a.cardId === paoCard.id);
-    expect(discard).toBeDefined();
-    const afterDiscard = applyAction(state, discard!);
-    expect(afterDiscard.error).toBeUndefined();
-    expect(afterDiscard.state.lastDiscard?.fromDraw).toBe(false);
-    const hu = legalActions(afterDiscard.state, 0).find((a) => a.type === 'hu');
+    const hu = legalActions(state, 0).find((a) => a.type === 'hu');
     expect(hu).toBeDefined();
-    const r = applyAction(afterDiscard.state, hu!);
+    const r = applyAction(state, hu!);
     const sr = r.state.settleResult!;
     expect(sr.winType).toBe('discard');
     expect(sr.fromSeat).toBe(1);
@@ -266,13 +296,17 @@ function craftState(hand: Card[], opts: {
     ...melds.flatMap((m) => m.cards.map((c) => c.id)),
     ...(opts.lastDiscard ? [opts.lastDiscard.card.id] : []),
   ]);
+  // D-074：摸到的牌绝不入手牌
+  const ownHand = opts.lastDraw?.seat === 0
+    ? hand.filter((c) => c.id !== opts.lastDraw!.card.id)
+    : hand;
   return {
     ...base,
     phase: opts.phase ?? 'discard',
     currentSeat: opts.currentSeat ?? 0,
     players: [0, 1, 2].map((seat) => ({
       seat,
-      hand: sortHand(seat === 0 ? hand : [mkCard('upper', 9, 10 + seat)]),
+      hand: sortHand(seat === 0 ? ownHand : [mkCard('upper', 9, 10 + seat)]),
       melds: seat === 0 ? melds : [],
       online: true,
       isHost: seat === 0,
@@ -339,10 +373,8 @@ describe('AI 默认策略：油够前提下最短胡牌（D-061）', () => {
   it('听牌时直接打出多余的那张牌，不拆听牌结构', () => {
     const junk = mk('upper', 4, 1);
     const hand = [...tenpaiHand(), junk];
-    const state = craft(hand, {
-      phase: 'discard', currentSeat: 0,
-      lastDraw: { seat: 0, card: junk },
-    });
+    // D-074：打手牌发生在吃 / 碰等动作之后（discard 阶段无摸牌）
+    const state = craft(hand, { phase: 'discard', currentSeat: 0 });
     const action = chooseAction(state, 0, 'normal');
     expect(action?.type).toBe('discard');
     expect(action?.cardId).toBe(junk.id);
@@ -519,21 +551,24 @@ describe('吃牌策略：有利才吃 + 下火（D-063）', () => {
     expect(applied.state.players[0].hand.some((c) => c.case === 'upper' && c.rank === 3)).toBe(false);
   });
 
-  it('自摸吃无利时不吃：吃与直接打牌等价时选择打牌', () => {
+  it('自摸吃无利时不吃：吃与直接弃掉摸到的牌等价时选择弃牌', () => {
     const drawn = mk('upper', 4, 9);
     const hand = [
-      mk('upper', 2, 1), mk('upper', 3, 1), drawn,
+      mk('upper', 2, 1), mk('upper', 3, 1),
       mk('lower', 1, 1), mk('lower', 2, 1), mk('lower', 3, 1),
       mk('lower', 7, 1), mk('lower', 8, 1), mk('lower', 9, 1),
     ];
+    // D-074：自摸吃发生在 draw-claim（其他家都不要后），不吃则直接弃掉摸到的牌
     const state = craftState(hand, {
-      phase: 'discard',
+      phase: 'draw-claim',
       currentSeat: 0,
       lastDraw: { seat: 0, card: drawn },
     });
     const legal = legalActions(state, 0);
     expect(legal.some((a) => a.type === 'chi')).toBe(true);
-    expect(chooseAction(state, 0, 'normal')?.type).toBe('discard');
+    const action = chooseAction(state, 0, 'normal');
+    expect(action?.type).toBe('discard');
+    expect(action?.cardId).toBe(drawn.id);
   });
 
 });
@@ -567,19 +602,18 @@ describe('默认出牌策略：臭张优先（D-071）', () => {
     expect(faces.size).toBe(2);
   });
 
-  it('默认出牌优先打臭张：牌河已出现的牌优先于刚摸到的生张（降低点炮）', () => {
+  it('默认出牌优先打臭张：牌河已出现的牌优先于生张（降低点炮）', () => {
     const stale = mk('upper', 9, 1);
-    const drawn = mk('lower', 8, 1);
     const hand = [
       mk('lower', 3, 1), mk('lower', 3, 2), mk('upper', 3, 1),
-      stale, drawn,
+      stale, mk('lower', 8, 1),
     ];
+    // D-074：打手牌发生在吃 / 碰等动作之后（discard 阶段无摸牌）
     const state = craft(hand, {
       phase: 'discard', currentSeat: 0,
-      lastDraw: { seat: 0, card: drawn },
       lastDiscard: { seat: 1, card: mk('upper', 9, 2) },
     });
-    // 原策略（摸到优先 / 有用度同分按 id）会打 lower8-1；臭张策略应打牌河见过的 uppercase 九
+    // 原策略（有用度同分按 id）会打 lower8-1；臭张策略应打牌河见过的 uppercase 九
     expect(chooseAction(state, 0, 'normal')?.cardId).toBe(stale.id);
   });
 
@@ -589,7 +623,6 @@ describe('默认出牌策略：臭张优先（D-071）', () => {
     const riverCard = mk('lower', 9, 3); // 臭张，但对应手里一对将（小写九）
     const state = craft(hand, {
       phase: 'discard', currentSeat: 0,
-      lastDraw: { seat: 0, card: junk },
       lastDiscard: { seat: 1, card: riverCard },
     });
     expect(chooseAction(state, 0, 'normal')?.cardId).toBe(junk.id);

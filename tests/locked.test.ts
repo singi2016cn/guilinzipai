@@ -37,13 +37,18 @@ function craft(hands: Card[][], opts: CraftOpts = {}): GameState {
   (opts.discards ?? []).forEach((d) => used.add(d.card.id));
   if (opts.lastDraw) used.add(opts.lastDraw.card.id);
   if (opts.lastDiscard) used.add(opts.lastDiscard.card.id);
+  // D-074：摸到的牌绝不入手牌
+  const handsNoDraw = opts.lastDraw
+    ? hands.map((h, seat) => seat === opts.lastDraw!.seat
+      ? h.filter((c) => c.id !== opts.lastDraw!.card.id) : h)
+    : hands;
   return {
     ...base,
     phase: opts.phase ?? 'discard',
     currentSeat: opts.currentSeat ?? 0,
     players: [0, 1, 2].map((seat) => ({
       seat,
-      hand: sortHand(hands[seat] ?? []),
+      hand: sortHand(handsNoDraw[seat] ?? []),
       melds: opts.melds?.[seat] ?? [],
       online: true,
       isHost: seat === 0,

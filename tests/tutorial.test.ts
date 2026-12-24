@@ -79,8 +79,10 @@ describe('新手教学：预设局面与任务', () => {
     const state = createTutorialScenario('discard-basics');
     const discards = legalActions(state, 0).filter((a) => a.type === 'discard');
     expect(discards.some((a) => a.cardId === 'L9-1')).toBe(true);
-    // 该手牌油数 9，未达起胡线
+    // D-074：摸到的小九不入手牌，单独放在摸牌区等待弃掉
     const hand = state.players[0].hand;
-    expect(hand.some((c) => c.id === 'L9-1')).toBe(true);
+    expect(hand.some((c) => c.id === 'L9-1')).toBe(false);
+    expect(state.lastDraw?.card.id).toBe('L9-1');
+    expect(state.phase).toBe('draw-claim');
   });
 });

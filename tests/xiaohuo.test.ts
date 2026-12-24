@@ -101,7 +101,8 @@ describe('下火（吃牌后同牌面组合一并亮出）', () => {
       mk('lower', 1, 1), mk('lower', 1, 2),
       mk('upper', 9, 1), mk('upper', 9, 2), mk('upper', 8, 1),
     ];
-    const hand = [drawn, mk('upper', 7, 1), mk('upper', 7, 2), ...rest];
+    // D-074：摸到的牌不入手牌，只在 lastDraw
+    const hand = [mk('upper', 7, 1), mk('upper', 7, 2), ...rest];
     const drawState: GameState = {
       ...base,
       phase: 'discard',

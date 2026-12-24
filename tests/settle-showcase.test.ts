@@ -22,7 +22,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     };
     const drawn = mk('lower', 3, 3);
     const hand = [
-      mk('lower', 1, 1), mk('lower', 2, 1), drawn,
+      mk('lower', 1, 1), mk('lower', 2, 1),
       mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
       mk('lower', 7, 1), mk('lower', 7, 2),
     ];
@@ -31,6 +31,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
       ...state,
       phase: 'discard',
       currentSeat: 0,
+      // D-074：摸到的牌不入手牌，只在 lastDraw（结算时并入计分）
       lastDraw: { seat: 0, card: drawn },
       players: state.players.map((p) => (p.seat === 0 ? { ...p, hand, melds: [peng] } : p)),
     };
@@ -47,7 +48,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(sr.handMelds.map((m) => m.type).sort()).toEqual(['kan', 'one-two-three', 'pair']);
     const shown = [...flat(sr.tableMelds), ...flat(sr.handMelds)];
     expect(shown).toHaveLength(11);
-    expect(ids(shown)).toEqual(ids([...peng.cards, ...hand]));
+    expect(ids(shown)).toEqual(ids([...peng.cards, ...hand, drawn]));
 
     // 每组油数之和 = 底牌胡数；自摸胡牌张标记为刚摸到的那张
     expect(sumOil(sr.tableMelds) + sumOil(sr.handMelds)).toBe(sr.baseOil);
@@ -68,8 +69,10 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
   it('立体换算：15 油底牌 + 3 张醒 = 30 油折 5 子，自摸 +1 子 → 每家付 6 子', () => {
     // 手牌：大字5×3 坎(6) + 大字8×3 坎(6) + 小6×3 坎(3) = 15 油；一对小7 作将
     // 牌墙首张放小5 → 上醒小6、下醒小4 → 手中有 3 张小6 = 3 醒 = 15 油（+3 子）
+    // D-074：摸到的牌（大字5坎的第 3 张）不入手牌，只在 lastDraw
+    const drawn = mk('upper', 5, 3);
     const hand = [
-      mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
+      mk('upper', 5, 1), mk('upper', 5, 2),
       mk('upper', 8, 1), mk('upper', 8, 2), mk('upper', 8, 3),
       mk('lower', 6, 1), mk('lower', 6, 2), mk('lower', 6, 3),
       mk('lower', 7, 1), mk('lower', 7, 2),
@@ -80,7 +83,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
       ...state,
       phase: 'discard',
       currentSeat: 0,
-      lastDraw: { seat: 0, card: hand[0] },
+      lastDraw: { seat: 0, card: drawn },
       wall: [wakeCard, ...state.wall],
       players: state.players.map((p) => (p.seat === 0 ? { ...p, hand, melds: [] } : p)),
     };
@@ -107,7 +110,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(rd.hits).toHaveLength(3);
     expect(rd.hits.every((h) => h.side === 'up' && h.rank === 6)).toBe(true);
     const hitIds = rd.hits.map((h) => h.cardId).sort();
-    expect(hitIds).toEqual([hand[6].id, hand[7].id, hand[8].id].sort());
+    expect(hitIds).toEqual([hand[5].id, hand[6].id, hand[7].id].sort());
     expect(hitIds).not.toContain(sr.winningCard!.id);
   });
 
@@ -115,7 +118,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     // 手牌：一对小5作将（其中 drawn 为最后摸到的牌）+ 大字5坎(6) + 大字8坎(6) + 小6坎(3) = 15 胡
     const drawn = mk('lower', 5, 2);
     const hand = [
-      mk('lower', 5, 1), drawn,
+      mk('lower', 5, 1),
       mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
       mk('upper', 8, 1), mk('upper', 8, 2), mk('upper', 8, 3),
       mk('lower', 6, 1), mk('lower', 6, 2), mk('lower', 6, 3),
@@ -125,6 +128,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
       ...state,
       phase: 'discard',
       currentSeat: 0,
+      // D-074：摸到的牌（一对小5的另一张）不入手牌，只在 lastDraw
       lastDraw: { seat: 0, card: drawn },
       wall: [],
       players: state.players.map((p) => (p.seat === 0 ? { ...p, hand, melds: [] } : p)),
@@ -143,7 +147,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
     expect(rd.downRank).toBe(4);
     // 手牌 3 张小6全部命中上醒，下醒小4 未中
     expect(rd.hits).toHaveLength(3);
-    expect(rd.hits.map((h) => h.cardId).sort()).toEqual([hand[8].id, hand[9].id, hand[10].id].sort());
+    expect(rd.hits.map((h) => h.cardId).sort()).toEqual([hand[7].id, hand[8].id, hand[9].id].sort());
     expect(sr.wakeOil).toBe(15);
     expect(sr.baseOil).toBe(15);
     expect(sr.totalOil).toBe(30);
@@ -157,8 +161,10 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
   });
 
   it('自摸翻倍（开局可选）：30 胡折 5 子，自摸 ×2 → 每家付 10 子', () => {
+    // D-074：摸到的牌（大字5坎的第 3 张）不入手牌，只在 lastDraw
+    const drawn = mk('upper', 5, 3);
     const hand = [
-      mk('upper', 5, 1), mk('upper', 5, 2), mk('upper', 5, 3),
+      mk('upper', 5, 1), mk('upper', 5, 2),
       mk('upper', 8, 1), mk('upper', 8, 2), mk('upper', 8, 3),
       mk('lower', 6, 1), mk('lower', 6, 2), mk('lower', 6, 3),
       mk('lower', 7, 1), mk('lower', 7, 2),
@@ -169,7 +175,7 @@ describe('胡牌展示：结算结果携带胡家整套牌', () => {
       ...state,
       phase: 'discard',
       currentSeat: 0,
-      lastDraw: { seat: 0, card: hand[0] },
+      lastDraw: { seat: 0, card: drawn },
       wall: [wakeCard, ...state.wall],
       players: state.players.map((p) => (p.seat === 0 ? { ...p, hand, melds: [] } : p)),
     };
