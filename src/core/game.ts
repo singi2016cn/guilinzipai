@@ -192,7 +192,7 @@ function fourKindGroupCount(player: PlayerState): number {
 }
 
 // 重舵（D-037）：四张同牌组 ≥2 组（比区的开舵 / 扫穿，加手上锁住的四张同牌组）。
-// 桂林规则「任何吃碰等动作后都要打牌，重舵情况除外」——重舵者动作后免弃牌，下一家直接摸牌。
+// 桂林规则「任何吃碰等动作后都要打牌，重舵情况除外（即开舵、扫穿两次及以上）」。
 function isChongduo(player: PlayerState): boolean {
   return fourKindGroupCount(player) >= 2;
 }
@@ -212,14 +212,17 @@ function isTenpai(state: GameState, seat: number): boolean {
   return false;
 }
 
-// 做完比动作后是否免弃牌（重舵免打，D-037）：
-//  - 非起手自带重舵：一旦重舵即免打；
-//  - 起手自带重舵（chongduoFromStart）：照常打牌，仅当听牌时才免打。
-function shouldSkipDiscardAfterMeld(state: GameState, seat: number): boolean {
-  const player = state.players[seat];
+// 做完比动作后是否免弃牌（重舵免打，D-037 / D-077，issue #13）：
+//  - 起手自带重舵（chongduoFromStart）：照常打牌，仅当听牌时才免打；
+//  - 其余情况，仅当**本次动作新增了一组四张同牌**（开舵 / 开招 / 扫穿）且完成后达成重舵时免打；
+//    重舵已经形成之后，再做碰 / 吃 / 扫 / 坎这些三张比仍须照常打牌。
+function shouldSkipDiscardAfterMeld(before: GameState, after: GameState, seat: number): boolean {
+  const player = after.players[seat];
   if (!isChongduo(player)) return false;
-  if (state.chongduoFromStart?.includes(seat)) return isTenpai(state, seat);
-  return true;
+  if (before.chongduoFromStart?.includes(seat) || after.chongduoFromStart?.includes(seat)) {
+    return isTenpai(after, seat);
+  }
+  return fourKindGroupCount(player) > fourKindGroupCount(before.players[seat]);
 }
 
 // 手牌里除摸到的牌外，与目标同牌面的张数
@@ -518,8 +521,8 @@ function commitClaim(
     type: action.type, seat: action.seat,
     text: `座位 ${action.seat} ${meldActionLabel(action)}${xiahuoText}`,
   };
-  // 重舵免弃牌：响应比动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
-  if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
+  // 重舵免弃牌：响应比动作新增四张比并形成重舵时，跳过打牌，下家直接摸牌（D-037 / D-077）
+  if (shouldSkipDiscardAfterMeld(state, nextState, action.seat)) {
     const advanced = skipToNextDraw(nextState, action.seat);
     return {
       state: advanced.state,
@@ -871,8 +874,8 @@ function applyActionInner(state: GameState, action: Action): ApplyResult {
       };
       const xiahuoText = xiahuoMelds.length ? ` · 下火 ${xiahuoMelds.length} 组` : '';
       const meldEvent = { type: action.type, seat: action.seat, text: `座位 ${action.seat} ${meldActionLabel(action)}${xiahuoText}` };
-      // 重舵免弃牌：自摸比动作后若形成重舵，跳过打牌，下家直接摸牌（D-037）
-      if (shouldSkipDiscardAfterMeld(nextState, action.seat)) {
+      // 重舵免弃牌：自摸比动作新增四张比并形成重舵时，跳过打牌，下家直接摸牌（D-037 / D-077）
+      if (shouldSkipDiscardAfterMeld(state, nextState, action.seat)) {
         const advanced = skipToNextDraw(nextState, action.seat);
         return {
           state: advanced.state,

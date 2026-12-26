@@ -114,8 +114,9 @@ describe('重舵免弃牌（D-037）', () => {
       { seed: 11, playerCount: 3, oilThreshold: 10, wakeMode: 'none' },
       { fixedDealer: 0 },
     );
+    // D-074：摸到的牌不入手牌，仅放在 lastDraw
     const hand0 = [
-      mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3), drawn,
+      mk('lower', 5, 1), mk('lower', 5, 2), mk('lower', 5, 3),
       mk('upper', 1, 1), mk('upper', 2, 1), mk('upper', 3, 1),
     ];
     const state: GameState = {
@@ -155,14 +156,42 @@ describe('重舵免弃牌（D-037）', () => {
     expect(r.events.some((e) => e.type === 'chongduo')).toBe(true);
   });
 
-  // issue #9：比区已有一组四张（扫穿），手上还锁着一组四张同牌 —— 也是两组四张，应重舵免打
-  it('比区一组四张 + 手上锁住的四张同牌 → 重舵免打（issue #9）', () => {
+  // issue #9：手上锁着一组四张同牌，自摸另成扫穿时即构成重舵 → 当场免打
+  it('手上锁住四张同牌 + 自摸成扫穿 → 形成重舵免打（issue #9）', () => {
+    const drawn = mk('lower', 1, 4);
+    const base = createGame(
+      { seed: 11, playerCount: 3, oilThreshold: 10, wakeMode: 'none' },
+      { fixedDealer: 0 },
+    );
+    const hand0 = [
+      mk('lower', 1, 1), mk('lower', 1, 2), mk('lower', 1, 3),
+      mk('lower', 7, 1), mk('lower', 7, 2), mk('lower', 7, 3), mk('lower', 7, 4),
+      mk('lower', 8, 1), mk('upper', 2, 1),
+    ];
+    const state: GameState = {
+      ...base,
+      phase: 'discard', currentSeat: 0,
+      lastDraw: { seat: 0, card: drawn },
+      players: base.players.map((p) => p.seat === 0 ? { ...p, hand: hand0, melds: [] } : p),
+    };
+    const sao = legalActions(state, 0).find((a) => a.type === 'saochuan');
+    expect(sao).toBeDefined();
+    const r = applyAction(state, sao!);
+    // 形成重舵的这一手免打，下家直接摸牌
+    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.phase).toBe('discard');
+    expect(r.state.lastDraw?.seat).toBe(1);
+    expect(r.events.some((e) => e.type === 'chongduo')).toBe(true);
+  });
+
+  // issue #13：重舵已经形成之后，碰 / 吃 / 扫这些都仍要继续打牌
+  it('已重舵后再碰 → 照常打牌，不再免弃牌（issue #13）', () => {
     const target = mk('lower', 6, 3);
     const saochuan: Meld = {
       type: 'saochuan', concealed: true,
       cards: [mk('lower', 1, 1), mk('lower', 1, 2), mk('lower', 1, 3), mk('lower', 1, 4)],
     };
-    // 手上：小六两张（够碰）+ 四张小七（锁住的四张组）+ 散牌
+    // 手上：小六两张（够碰）+ 四张小七（锁住的四张组）+ 散牌；比区已有一个扫穿 → 本就重舵
     const hand0 = [
       mk('lower', 6, 1), mk('lower', 6, 2),
       mk('lower', 7, 1), mk('lower', 7, 2), mk('lower', 7, 3), mk('lower', 7, 4),
@@ -172,11 +201,47 @@ describe('重舵免弃牌（D-037）', () => {
     const peng = legalActions(state, 0).find((a) => a.type === 'peng');
     expect(peng).toBeDefined();
     const r = applyAction(state, peng!);
-    // 碰完直接免打：下家摸牌，seat0 没有自己的比区四张新增
-    expect(r.state.currentSeat).toBe(1);
+    expect(r.state.currentSeat).toBe(0);
     expect(r.state.phase).toBe('discard');
-    expect(r.state.lastDraw?.seat).toBe(1);
-    expect(r.events.some((e) => e.type === 'chongduo')).toBe(true);
+    expect(r.events.some((e) => e.type === 'chongduo')).toBe(false);
+  });
+
+  it('已重舵后再吃 / 自摸坎 → 照常打牌（issue #13）', () => {
+    const s1 = fourKindMeld('upper', 8);
+    const s2 = fourKindMeld('lower', 1);
+    const base = createGame(
+      { seed: 11, playerCount: 3, oilThreshold: 10, wakeMode: 'none' },
+      { fixedDealer: 0 },
+    );
+    // 吃：上家打小六，手有小四小五
+    const chiState: GameState = {
+      ...responseState([mk('lower', 4, 1), mk('lower', 5, 1)], [s1, s2], mk('lower', 6, 1)),
+      lastDiscard: { seat: 2, card: mk('lower', 6, 1) },
+    };
+    const chi = legalActions(chiState, 0).find((a) => a.type === 'chi');
+    expect(chi).toBeDefined();
+    const chiRes = applyAction(chiState, chi!);
+    expect(chiRes.state.currentSeat).toBe(0);
+    expect(chiRes.state.phase).toBe('discard');
+    expect(chiRes.events.some((e) => e.type === 'chongduo')).toBe(false);
+
+    // 自摸坎：手有小三×2，摸到第三张小三
+    const drawn = mk('lower', 3, 3);
+    const kanState: GameState = {
+      ...base,
+      phase: 'discard', currentSeat: 0,
+      lastDraw: { seat: 0, card: drawn },
+      players: base.players.map((p) =>
+        p.seat === 0
+          ? { ...p, hand: [mk('lower', 3, 1), mk('lower', 3, 2)], melds: [s1, s2] }
+          : p),
+    };
+    const kan = legalActions(kanState, 0).find((a) => a.type === 'kan');
+    expect(kan).toBeDefined();
+    const kanRes = applyAction(kanState, kan!);
+    expect(kanRes.state.currentSeat).toBe(0);
+    expect(kanRes.state.phase).toBe('discard');
+    expect(kanRes.events.some((e) => e.type === 'chongduo')).toBe(false);
   });
 
   it('只有手上锁住的四张同牌、比区没有四张比 → 不算重舵，照常打牌', () => {

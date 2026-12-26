@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Card, GameState, Meld, Phase } from '../src/core/types';
-import { applyAction, createGame, legalActions, nextSeat } from '../src/core/game';
+import { applyAction, createGame, legalActions } from '../src/core/game';
 import { buildDeck, sortHand } from '../src/core/cards';
 import { meldLabel } from '../src/core/grouping';
 
@@ -256,14 +256,14 @@ describe('限制性规则检查（issue #12 / D-076）', () => {
     expect(res.state.players[0].melds[0].revealedCardId).toBe(drawn.id);
   });
 
-  it('重舵例外与吃牌优先权仍成立（issue #12 第 5 条）', () => {
+  it('重舵口径与吃牌优先权（issue #12 第 5 条 / D-077）', () => {
     const saochuan: Meld = {
       type: 'saochuan',
       cards: [c('U', 3, 1), c('U', 3, 2), c('U', 3, 3), c('U', 3, 4)],
       concealed: true,
     };
     const target = c('L', 5, 3);
-    // 座位 0 手上已锁住四张小八（第二组四张），碰别家小五形成重舵 → 免弃牌，下家直接摸牌
+    // 座位 0 比区一个扫穿 + 手上锁住四张小八，已是重舵；此时再碰照常打牌（D-077）
     const state = craft(
       [
         [c('L', 5, 1), c('L', 5, 2), c('L', 8, 1), c('L', 8, 2), c('L', 8, 3), c('L', 8, 4), c('U', 9, 4)],
@@ -279,9 +279,9 @@ describe('限制性规则检查（issue #12 / D-076）', () => {
     const peng = legalActions(state, 0).find((a) => a.type === 'peng');
     expect(peng).toBeDefined();
     const res = applyAction(state, peng!);
-    expect(res.events.some((e) => e.type === 'chongduo')).toBe(true);
-    expect(res.state.currentSeat).toBe(nextSeat(0, 3));
-    expect(res.state.lastDraw?.seat).toBe(nextSeat(0, 3));
+    expect(res.state.currentSeat).toBe(0);
+    expect(res.state.phase).toBe('discard');
+    expect(res.events.some((e) => e.type === 'chongduo')).toBe(false);
 
     // 吃牌优先权：只有下家能吃，上家/对家不能吃
     const chiTarget = c('L', 6, 2);
