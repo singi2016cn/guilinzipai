@@ -31,6 +31,8 @@ export interface Meld {
   claimedId?: string;   // 凑成这组比的那张牌（吃/碰的弃牌或摸到的牌），界面把它放在比堆叠的第一张（视觉上压在最下面）
   xiahuo?: boolean;     // 下火：吃牌后手中同牌面的牌还能成顺子/大小搭，被迫一并亮出的比
   fromPeng?: boolean;   // kaiduo 专用：true = 比区已有碰再接第 4 张（开舵 / 牌型名「舵」）；否则 = 手牌三张 + 别人打出第 4 张（开招）
+  guosao?: boolean;     // 过扫 / 臭偎：忍碰后自己摸到第三张，盖两张翻一张（D-076）
+  revealedCardId?: string; // 过扫 / 臭偎中向对手明示的那一张（其余两张盖着）
 }
 
 export interface PlayerState {
@@ -86,6 +88,7 @@ export interface Action {
   cardIds?: string[];       // 吃/碰等用到的手牌
   meldType?: MeldType;      // 吃成哪种比
   fromPeng?: boolean;       // kaiduo 专用：true = 开舵（碰 + 第 4 张），false = 开招（手牌三张 + 别人打出第 4 张）
+  guosao?: boolean;         // kan 专用：过扫 / 臭偎（忍碰后自摸第三张，盖二翻一）
 }
 
 // 翻醒命中：胡家手牌/比中与上醒或下醒同点数、且与醒牌同大小写的牌（每张 +1 子）
@@ -181,4 +184,8 @@ export interface GameState {
   log: Action[];            // 已接受动作，用于重连/回放
   round: number;
   chongduoFromStart?: number[]; // 起手就带重舵（≥2 组四张同牌）的座位：这类玩家照常打牌，仅听牌时免弃牌（D-037）
+  // 限制性规则（D-076）：每座位「臭牌」牌面（可吃/碰却放弃，此后不得再吃或碰）、
+  // 「忍碰」牌面（可碰却放弃，之后自摸第三张形成过扫/臭偎，盖二翻一）
+  staleClaimFaces?: Record<number, string[]>;
+  passedPengFaces?: Record<number, string[]>;
 }

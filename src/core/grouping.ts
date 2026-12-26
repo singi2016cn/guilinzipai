@@ -25,7 +25,8 @@ export const MELD_LABELS: Partial<Record<MeldType, string>> = {
 // 比区 / 结算里展示一组比的名字：
 // 四张亮牌分两种来源——比区已有碰再接第 4 张叫「开舵」（牌型名「舵」），
 // 手牌三张 + 别人打出第 4 张叫「开招」；两者都记为 kaiduo，用 fromPeng 区分。
-export function meldLabel(m: Pick<Meld, 'type' | 'fromPeng'>): string {
+export function meldLabel(m: Pick<Meld, 'type' | 'fromPeng' | 'guosao'>): string {
+  if (m.guosao) return '过扫';
   if (m.type === 'kaiduo') return m.fromPeng ? '舵' : '开招';
   return MELD_LABELS[m.type] ?? '比';
 }

@@ -8,6 +8,10 @@ import {
   matchingInHand, sumOil, toDuo,
 } from './melds';
 import { applyWake, checkWin, resolveMultiWin } from './winning';
+import {
+  addPassedPengFace, addStaleFace, canChiFace, canPengFace,
+  clearPassedPengFace, isGuosaoDraw,
+} from './restrictions';
 
 // 起胡门槛下限：跑胡子最少 10 油起胡
 export const MIN_OIL_THRESHOLD = 10;
@@ -258,7 +262,13 @@ function forcedMeldAction(state: GameState, seat: number): Action | null {
     for (const arr of groups) {
       if (!arr.some((c) => c.id === drawn.id)) continue;
       if (arr.length >= 4) return { type: 'saochuan', seat, cardId: drawn.id };
-      if (arr.length === 3) return { type: 'kan', seat, cardId: drawn.id };
+      // 忍碰（或摸到「二」补足三张）→ 过扫 / 臭偎：盖两张、翻一张（D-076）
+      if (arr.length === 3) {
+        return {
+          type: 'kan', seat, cardId: drawn.id,
+          ...(isGuosaoDraw(state, seat, drawn) ? { guosao: true } : {}),
+        };
+      }
     }
   }
   // 手上已经有三张同牌：整组成坎（不能拆开）
@@ -290,6 +300,7 @@ function applySelfMeld(
   const type = (action.type === 'saochuan' || action.type === 'kaiduo' ? action.type : 'kan') as Meld['type'];
   const count = type === 'saochuan' || type === 'kaiduo' ? 4 : 3;
   const consumed = sameFaceMeld(player.melds, target);
+  const guosaoMeta = action.guosao ? { guosao: true, revealedCardId: target.id } : {};
   const meld: Meld = consumed
     ? {
       type,
@@ -297,12 +308,14 @@ function applySelfMeld(
       concealed: consumed.concealed,
       claimedId: target.id,
       ...(consumed.type === 'peng' ? { fromPeng: true } : {}),
+      ...guosaoMeta,
     }
     : {
       type,
       cards: pool.filter((c) => sameCard(c, target)).slice(0, count),
       concealed: type !== 'kaiduo',
       claimedId: target.id,
+      ...guosaoMeta,
     };
   const used = new Set(meld.cards.map((c) => c.id));
   return {
@@ -359,7 +372,10 @@ export function legalActions(state: GameState, seat: number): Action[] {
       return [{ type: 'kaiduo', seat, cardId: target.id, fromPeng: false }];
     }
     const actions: Action[] = [];
-    if (sameAll.length >= 2) actions.push({ type: 'peng', seat, cardId: target.id });
+    // 臭牌不能再碰（D-076）
+    if (sameAll.length >= 2 && canPengFace(state, seat, target)) {
+      actions.push({ type: 'peng', seat, cardId: target.id });
+    }
     actions.push({ type: 'pass', seat });
     return actions;
   }
@@ -368,7 +384,8 @@ export function legalActions(state: GameState, seat: number): Action[] {
   if (state.phase === 'draw-claim' && state.lastDraw?.seat === seat) {
     const drawn = state.lastDraw.card;
     const actions: Action[] = [];
-    for (const m of chiOptions(player.hand, drawn)) {
+    // 臭牌 / 自己打过的牌不能再吃（D-076）
+    for (const m of canChiFace(state, seat, drawn) ? chiOptions(player.hand, drawn) : []) {
       actions.push({
         type: 'chi', seat, cardId: drawn.id,
         cardIds: m.cards.filter((c) => c.id !== drawn.id).map((c) => c.id),
@@ -437,10 +454,11 @@ export function legalActions(state: GameState, seat: number): Action[] {
       return [{ type: 'kaiduo', seat, cardId: target.id, fromPeng: false }];
     }
     const actions: Action[] = [];
-    if (sameAll.length >= 2) {
+    if (sameAll.length >= 2 && canPengFace(state, seat, target)) {
       actions.push({ type: 'peng', seat, cardId: target.id });
     }
-    if (nextSeat(state.lastDiscard.seat, state.config.playerCount) === seat) {
+    if (nextSeat(state.lastDiscard.seat, state.config.playerCount) === seat
+      && canChiFace(state, seat, target)) {
       for (const m of chiOptions(player.hand, target)) {
         actions.push({
           type: 'chi', seat, cardId: target.id,
@@ -651,7 +669,7 @@ function settleWin(state: GameState, winner: number, winType: 'self-draw' | 'dis
   };
 }
 
-export function applyAction(state: GameState, action: Action): ApplyResult {
+function applyActionInner(state: GameState, action: Action): ApplyResult {
   const legal = legalActions(state, action.seat);
   const isLegal = legal.some((a) =>
     a.type === action.type
@@ -682,8 +700,13 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       const fromDraw = isDrawClaim
         || (state.lastDraw?.seat === action.seat && state.lastDraw.card.id === card.id);
       const discardEvent = { type: 'discard', seat: action.seat, text: '出牌' };
+      // D-076：摸牌亮出后本可自摸吃却直接弃牌 → 该牌面成为自己的臭牌
+      const claimedStale = isDrawClaim && legal.some((a) => a.type === 'chi')
+        ? { staleClaimFaces: addStaleFace(next, action.seat, card) }
+        : {};
       const afterDiscard: GameState = {
         ...next,
+        ...claimedStale,
         players: isDrawClaim
           ? next.players
           : next.players.map((p) =>
@@ -863,7 +886,17 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
       // 若还有别的家能响应（如别人要碰、下家要吃），响应阶段继续等他们表态；
       // 所有能响应的座位都过了（或已碰/吃/胡）才由出牌者的下家摸牌，弃牌留在出牌区
       const passedSeats = [...new Set([...(state.passedSeats ?? []), action.seat])];
-      const waiting: GameState = { ...next, passedSeats };
+      // D-076：本来可以吃或碰却「过」→ 臭牌；本来可以碰却「过」→ 忍碰（日后自摸第三张成过扫/臭偎）
+      const target = state.phase === 'draw-response' ? state.lastDraw?.card : state.lastDiscard?.card;
+      const hadChi = legal.some((a) => a.type === 'chi');
+      const hadPeng = legal.some((a) => a.type === 'peng');
+      const restrictionState = target
+        ? {
+          ...(hadChi || hadPeng ? { staleClaimFaces: addStaleFace(next, action.seat, target) } : {}),
+          ...(hadPeng ? { passedPengFaces: addPassedPengFace(next, action.seat, target) } : {}),
+        }
+        : {};
+      const waiting: GameState = { ...next, ...restrictionState, passedSeats };
       const passEvent = { type: 'pass', seat: action.seat, text: '过' };
       const closed = state.phase === 'draw-response'
         ? advanceIfDrawResponseOver(waiting)
@@ -879,6 +912,16 @@ export function applyAction(state: GameState, action: Action): ApplyResult {
   }
 }
 
+// 过扫 / 臭偎（盖二翻一）成比后，清掉该座位这个牌面的忍碰记录
+export function applyAction(state: GameState, action: Action): ApplyResult {
+  const result = applyActionInner(state, action);
+  if (result.error || !action.guosao) return result;
+  const drawn = state.lastDraw?.card;
+  return drawn
+    ? { ...result, state: { ...result.state, passedPengFaces: clearPassedPengFace(result.state, action.seat, drawn) } }
+    : result;
+}
+
 export function stateHash(state: GameState): string {
   const parts = [
     state.version, state.phase, state.currentSeat, state.rngState,
@@ -890,6 +933,8 @@ export function stateHash(state: GameState): string {
     state.lastDraw ? `${state.lastDraw.seat}:${state.lastDraw.card.id}` : '',
     state.lastDiscard ? `${state.lastDiscard.seat}:${state.lastDiscard.card.id}` : '',
     (state.passedSeats ?? []).join(','),
+    JSON.stringify(state.staleClaimFaces ?? {}),
+    JSON.stringify(state.passedPengFaces ?? {}),
   ];
   let h = 2166136261;
   const s = parts.join('#');

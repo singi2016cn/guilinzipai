@@ -7,6 +7,7 @@ import { chooseAction, qingZhangActionSet } from './ai/ai';
 import { LocalGame } from './game/localGame';
 import { applyAction, createGame } from './core/game';
 import { checkWin } from './core/winning';
+import { restrictionNote } from './core/restrictions';
 import {
   TUTORIAL_LESSONS,
   type BoardStep,
@@ -447,7 +448,7 @@ function showRules(): void {
             <thead><tr><th>牌型</th><th>说明</th><th class="num">大字油数</th><th class="num">小字油数</th></tr></thead>
             <tbody>
               <tr><td><b>碰</b></td><td>三张同牌，亮出</td><td class="num">3</td><td class="num">1</td></tr>
-              <tr><td><b>扫 / 坎</b></td><td>三张同牌，盖牌；起手就有的三张称「坎」</td><td class="num">6</td><td class="num">3</td></tr>
+              <tr><td><b>扫 / 坎 / 过扫</b></td><td>三张同牌，盖牌；起手就有的三张称「坎」，忍碰后自摸第三张称「过扫 / 臭偎」（盖二翻一）</td><td class="num">6</td><td class="num">3</td></tr>
               <tr><td><b>开舵</b>（舵）</td><td>比区已有碰（亮三张），又出现第 4 张同牌（四张亮出）</td><td class="num">9</td><td class="num">6</td></tr>
               <tr><td><b>开招</b></td><td>手上有三张同牌，别人打出第 4 张（四张亮出）</td><td class="num">9</td><td class="num">6</td></tr>
               <tr><td><b>扫穿</b></td><td>四张同牌，盖牌（扫 / 坎接第 4 张，或手牌三张 + 自己摸到第 4 张）</td><td class="num">12</td><td class="num">9</td></tr>
@@ -477,6 +478,8 @@ function showRules(): void {
           </table></div>
           <ul>
             <li><b>下火</b>：吃牌时，如果手里还有与吃进那张牌同牌面的牌，而且还能组成顺子 / 一二三 / 二七十 / 大小搭（如吃小四后手里还有「小四小五小六」或「小四 大四 大四」），必须把这些组合一并亮到比区，称为下火；下火的比紧跟在主比后面排开。反过来，吃进来后手里同牌面的牌若下火不出去（只能留着再打掉），这个吃法就不给——不能「吃一张大一、又打一张大一」。</li>
+            <li><b>臭牌与不吃自打牌</b>：本来可以吃或碰却点了「过」（含亮牌响应忍碰、自摸吃放弃），这个牌面就成了你的<b>臭牌</b>——此后无论谁再打出或自己摸到，都不能再吃或碰，只能用来胡牌。自己主动打出的牌面也一样，之后别人再打出或自己又摸到都<b>不能再吃</b>（碰仍允许）。能胡时胡始终优先。</li>
+            <li><b>过扫 / 臭偎（忍碰的后果）</b>：手里有一对、本可以碰别家打出的第三张却没碰，之后自己又摸到这第三张时形成<b>过扫 / 臭偎</b>：把其中一张明示、另外两张暗置（盖二翻一，强制）；本局摸到「二」补成三张也按臭偎处理。</li>
             <li><b>优先级</b>：扫穿 / 扫 &gt; 胡 &gt; 开舵 / 开招 &gt; 碰 &gt; 吃。扫、扫穿、开舵、开招都是<b>强制动作</b>——能扫一定扫、能开舵 / 开招一定开：自己摸牌后不能打牌（也就不能把牌打出去让别人碰）、不能碰；响应别人弃牌时能扫穿 / 开舵 / 开招，就<b>不能过、不能吃、不能碰</b>，只能做这个比。</li>
             <li><b>开舵 / 开招优先于碰</b>：同一张弃牌，能开舵（比区已有碰，再接第 4 张）或开招（手里已有三张同牌，接别人打出的第 4 张）就一定开，不能碰；能胡先胡；然后才是碰；没人碰、没人胡时，只有<b>下家</b>可以吃；大家都不响应，这张牌就留在出牌区作弃牌，由出牌者的下家摸牌。</li>
             <li><b>同牌不可拆开</b>：手里（起手）有三张一样的牌，这一组就是<b>坎</b>，自动盖着放进比区，不能拆开打、不能拆成对、也不能拿去吃或下火；<b>四张一样的更不能拆</b>——起手就直接留在手上（不自动扫穿），整组锁住：不能打出去、不能拆成对、不能拿去吃或下火，胡牌时整组算一个扫穿。</li>
@@ -1405,14 +1408,18 @@ function render(state: GameState, events: GameEvent[]): void {
       // 盖牌比（扫 / 坎 / 扫穿）：不向其他玩家展示牌面 —— 对手的只显示盖着的牌背；
       // 自己的本人能看牌面，但标「盖」提醒这是盖牌。其余比（吃 / 碰 / 开舵 / 下火）直接亮出牌面
       const hideFaces = !!m.concealed && !mine;
+      // 过扫 / 臭偎（D-076）：盖两张、翻一张；对手只看到明示的那一张，其余为牌背
       const cards = hideFaces
-        ? meldStackCards(m).map(() => '<div class="card back"></div>').join('')
+        ? meldStackCards(m).map((c) =>
+            m.revealedCardId && c.id === m.revealedCardId ? cardHTML(c) : '<div class="card back"></div>').join('')
         : meldStackCards(m).map((c) => cardHTML(c)).join('');
-      const tag = m.xiahuo ? '下火 · ' : '';
+      const tag = `${m.guosao ? '过扫 · ' : ''}${m.xiahuo ? '下火 · ' : ''}`;
       const coverTag = m.concealed
-        ? `<span class="cover-tag" title="${mine ? '盖牌：牌面只有你自己能看到，不向其他玩家展示' : '盖牌：牌面不向其他人展示'}">盖</span>`
+        ? `<span class="cover-tag" title="${m.guosao ? '过扫 / 臭偎：盖两张、翻一张' : (mine ? '盖牌：牌面只有你自己能看到，不向其他玩家展示' : '盖牌：牌面不向其他人展示')}">盖</span>`
         : '';
-      const coverNote = m.concealed ? (hideFaces ? '（盖牌 · 不展示牌面）' : '（盖牌）') : '';
+      const coverNote = m.concealed
+        ? (m.guosao ? '（过扫 · 盖二翻一）' : (hideFaces ? '（盖牌 · 不展示牌面）' : '（盖牌）'))
+        : '';
       const cls = ['meld', m.xiahuo ? 'xiahuo' : '', m.concealed ? 'concealed' : '', hideFaces ? 'covered' : '']
         .filter(Boolean).join(' ');
       return `<div class="${cls}" title="${windOf(state, p.seat)}家 · ${tag}${label}${coverNote}">${cards}${coverTag}${m.xiahuo ? '<span class="xiahuo-tag">下火</span>' : ''}</div>`;
@@ -1708,13 +1715,17 @@ function render(state: GameState, events: GameEvent[]): void {
     const names = [...new Set(keys.map(meldKeyLabel))];
     // 清张提示（D-072）：有做完即听牌的操作时，提示优先看「清张」标记
     const qzNote = qingZhangSet.size ? ' · 有清张（听牌）操作，优先点带「清张」标的牌/按钮' : '';
+    const targetCard = isResponseTurn
+      ? state.lastDiscard?.card
+      : (state.lastDraw?.seat === me ? state.lastDraw.card : undefined);
+    const limitNote = restrictionNote(state, me, targetCard);
     if (isResponseTurn) {
       if (canHu) return '可以胡！点击「胡」';
       if (forcedMeld) return `必须${meldBtnLabel(forcedMeld)}（不能过、不能吃，自动执行）…`;
       if (sel && names.length) return `已选 ${cardLabel(sel)}：可${names.join(' / ')}，点击对应按钮${qzNote}`;
       const res = [canPeng ? '碰' : '', canChi ? '吃' : ''].filter(Boolean).join(' / ');
       if (res) return `可以${res}：点击对应按钮，或点「过」${qzNote}`;
-      return '这张牌你完全要不起：点击「跳过」继续';
+      return `这张牌你完全要不起${limitNote}：点击「跳过」继续`;
     }
     // 摸牌决策 / 吃牌后出牌（D-060 / D-074）
     if (canHu) return '可以胡！点击「胡」';
@@ -1722,6 +1733,7 @@ function render(state: GameState, events: GameEvent[]): void {
     if (isDrawDecision) return '不胡不扫：自动亮牌给其他家碰 / 开招…';
     if (isDrawClaim) {
       if (declinedSelfChi) return '已过（不吃）：点摸牌区直接弃掉摸到的牌';
+      if (!canChi) return `不能吃这张牌${limitNote}：点摸牌区直接弃掉摸到的牌`;
       return '可以吃（可选）：点「吃」，或点「过」直接弃掉摸到的牌' + qzNote;
     }
     return '点击一张手牌直接打出' + qzNote;
